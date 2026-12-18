@@ -5,7 +5,7 @@ import SourceImport from './SourceImport.vue'
 
 import { scriptLimit } from './lxLimits'
 import { discoverResolver, checkSource, type Source } from './lx'
-const props=defineProps<{admin:boolean}>()
+const props=withDefaults(defineProps<{admin:boolean,allowImport?:boolean}>(),{allowImport:true})
 const lifetime = new AbortController()
 onUnmounted(() => lifetime.abort())
 const checked = ref('')
@@ -74,7 +74,7 @@ function add(input: File | string) {
     else sources.value[index]=saved
     if (failed) return '共享音源已保存，但检查失败。请检查后重新添加。'
     if (index>=0) return saved.shared ? '已更新共享音源' : '已保存过该音源'
-    return saved.shared ? '已为所有账号添加音源' : '音源已保存'
+    return saved.shared ? '已为获授权的账号添加音源' : '音源已保存'
   })
 }
 
@@ -88,9 +88,9 @@ function remove({id,shared}: Source) {
 </script>
 
 <template>
-  <p>支持导入洛雪音乐（LX Music）兼容的自定义音源脚本，不保证稳定性。</p>
-  <SourceImport :shared="admin" v-if="loaded" :disabled="busy" @confirmed="add"/>
-  <button v-else-if="!busy" @click="load">重新加载</button>
+  <p v-if="allowImport!==false">支持导入洛雪音乐（LX Music）兼容的自定义音源脚本，不保证稳定性。</p>
+  <SourceImport :shared="admin" v-if="loaded && allowImport!==false" :disabled="busy" @confirmed="add"/>
+  <button v-else-if="!loaded && !busy" @click="load">重新加载</button>
   <p role="status">{{ busy ? '处理中…' : message }}</p>
   <p v-if="loaded && !sources.length">尚未添加音源</p>
   <div v-for="source in sources" :key="source.id">

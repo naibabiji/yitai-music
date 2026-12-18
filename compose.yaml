@@ -29,6 +29,7 @@ services:
       - ./player-api:/player-api:ro
       - ./sessions:/sessions
       - ./data/yitai-sources:/sources
+      - ./data/yitai-access:/access
       - type: bind
         source: ${YITAI_MUSIC_DIR:-./music}
         target: /music

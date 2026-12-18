@@ -69,7 +69,7 @@ async function enter(user:Account) {
   compact.value=prefs.compact===true
   if (prefs.size && [100,120,140].includes(prefs.size)) lyricSize.value=prefs.size
   if (prefs.rate && [0.5,0.75,1,1.25,1.5,2].includes(prefs.rate)) rate.value=prefs.rate
-  void refresh()
+  if(user.permissions?.favorites!==false) void refresh()
   const loadingPage=browse()
   await nextTick()
   const el=audio.value!
@@ -512,11 +512,11 @@ api<Account>('session').then(enter).catch(()=>{checking.value=false})
       <p v-if="restoring" role="status">正在恢复上次队列…</p>
       <nav>
         <button :class="{active:view==='library'}" :aria-pressed="view==='library'" :disabled="busy" @click="query='';browse()"><Library/>{{account?.online?'曲库首页':'我的曲库'}}</button>
-        <button :class="{active:view==='favorites'}" :aria-pressed="view==='favorites'" @click="showFavorites"><Heart/>我喜欢</button>
+        <button v-if="account?.permissions?.favorites!==false" :class="{active:view==='favorites'}" :aria-pressed="view==='favorites'" @click="showFavorites"><Heart/>我喜欢</button>
         <button :class="{active:showingQueue}" :aria-pressed="showingQueue" @click="view='queue'"><ListMusic/>播放队列 ({{ queue.length }})</button>
         <button class="manage-link" v-if="account?.admin" @click="openManager"><FolderCog/>曲库管理</button>
       </nav>
-      <CatalogHeader v-if="view==='library'" :page="page" :list="list" :loading="browsing"
+      <CatalogHeader :playlists="account?.permissions?.playlists" v-if="view==='library'" :page="page" :list="list" :loading="browsing"
         :error="catalogError" :load="client.cover" @category="browse" @back="catalog.back"
         @album="catalog.detail({album:$event})" @artist="catalog.detail({artist:$event})"
         @playlist="catalog.detail({playlist:$event})" @more="catalog.loadMore"
@@ -551,8 +551,8 @@ api<Account>('session').then(enter).catch(()=>{checking.value=false})
             <span class="album">{{ song.album }}</span><span>{{ clock(song.duration) }}</span>
           </button>
           <button v-if="current && !showingQueue" aria-label="下一首播放" title="下一首播放" @click="enqueue(song,true)"><ListStart/></button>
-          <button aria-label="添加到歌单" title="添加到歌单" @click="editor={action:'add',song}"><ListPlus/></button>
-          <FavoriteButton :liked="ids.has(song.id)" :ready="ready" :busy="loading || pending.has(song.id)" @click="favorite(song)"/>
+          <button v-if="account?.permissions?.playlists!==false" aria-label="添加到歌单" title="添加到歌单" @click="editor={action:'add',song}"><ListPlus/></button>
+          <FavoriteButton v-if="account?.permissions?.favorites!==false" :liked="ids.has(song.id)" :ready="ready" :busy="loading || pending.has(song.id)" @click="favorite(song)"/>
           <button v-if="showingQueue" aria-label="移出队列" title="移出队列" @click="remove(i)"><X/></button>
           <button v-else aria-label="加入队列" title="加入播放队列" @click="enqueue(song)"><Plus/></button>
         </div>
@@ -613,7 +613,7 @@ api<Account>('session').then(enter).catch(()=>{checking.value=false})
       </div>
       <Volume :audio="audio" :expanded="expanded"/>
       <div class="extras">
-        <FavoriteButton v-if="current" :liked="ids.has(current.id)" :ready="ready"
+        <FavoriteButton v-if="current && account?.permissions?.favorites!==false" :liked="ids.has(current.id)" :ready="ready"
           :busy="loading || pending.has(current.id)" @click="favorite(current)"/>
         <label class="mode" :class="{ enabled: mode !== 'order' }" :title="modes[mode].label">
           <component :is="modes[mode].icon" aria-hidden="true"/>

@@ -14,6 +14,7 @@ import assert from 'node:assert/strict'
 const root = mkdtempSync(join(tmpdir(), 'music-restore-'))
 const password = randomUUID()
 const copies = []
+const limited=process.argv[2]==='--permissions'
 const shared = process.argv[2] === '--shared'
 const caching=process.argv[2]==='--cache'
 const playback = process.argv[2] === '--playback'
@@ -26,9 +27,10 @@ function instance(path, entry) {
   const env = { ...process.env }
   for (const key of ['COMPOSE_PROJECT_NAME','COMPOSE_FILE','PLAYER_PORT','NAVIDROME_PORT','YITAI_MUSIC_DIR','YITAI_RESTART','PLAYER_ALIAS','PROXY_NETWORK']) delete env[key]
   const settings = readFileSync(join(path,'.env'),'utf8')
-  assert.match(settings,/^COMPOSE_PROJECT_NAME=music-[a-f0-9-]+\nCOMPOSE_FILE=compose.yaml\nNAVIDROME_PORT=0\nPLAYER_PORT=0\n(?:YITAI_RESTART=unless-stopped\n)?$/)
+  assert.match(limited?settings.replace('ONLINE_MUSIC_ENABLED=true\n',''):settings,/^COMPOSE_PROJECT_NAME=music-[a-f0-9-]+\nCOMPOSE_FILE=compose.yaml\nNAVIDROME_PORT=0\nPLAYER_PORT=0\n(?:YITAI_RESTART=unless-stopped\n)?$/)
   if (entry) writeFileSync(join(path,'.env'), settings.replace('COMPOSE_FILE=compose.yaml\n','') +
     Object.entries(entry.env).map(([k,v])=>k+'='+v+'\n').join(''))
+  if(limited&&!settings.includes('ONLINE_MUSIC_ENABLED=')) appendFileSync(join(path,'.env'),'ONLINE_MUSIC_ENABLED=true\n')
   const manage = (...args) => run('bash',['manage.sh',...args],path,env)
   const compose = (...args) => run('docker', ['compose', '--profile', 'player', ...args], path, env)
   const url = (service, port) => {
@@ -146,7 +148,7 @@ async function verify(browser, copy, create, size) {
     await page.getByLabel('用户名').fill('rehearsal')
     await page.getByLabel('密码').fill(password)
     await click('登录')
-    await page.getByRole('button',{name:'我的曲库'}).waitFor()
+    await page.getByRole('button',{name:limited?'曲库首页':'我的曲库'}).waitFor()
     // New installations can accept logins before the initial library scan ends.
     const expected=smoke?12:2
     for (let n=0;n<20;n++) {
@@ -154,7 +156,7 @@ async function verify(browser, copy, create, size) {
       const count=await page.locator('.track').count()
       if(count>=expected)break
       if (await page.getByRole('button',{name:'刷新曲库'}).isVisible()) await click('刷新曲库')
-      else if(count>0)await click('我的曲库')
+      else if(count>0)await click(limited?'曲库首页':'我的曲库')
     }
     await page.locator('.track').nth(expected-1).waitFor()
     assert.equal(await page.locator('.track').count(), expected)
@@ -216,7 +218,8 @@ try {
   if(caching) mkdirSync(sampleDir)
   for (const file of samples) {
     const n=Number(file.slice(0,2))
-    const dir=smoke||n<=2?sampleDir:root
+    const dir=limited?join(sampleDir,n===1?'Demo/Disc':'Demo2'):smoke||n<=2?sampleDir:root
+    if(limited)mkdirSync(dir,{recursive:true})
     run('docker',['run','--rm','--network=none','--user',process.getuid()+':'+process.getgid(),
       '-v',dir+':/samples','--entrypoint','ffmpeg','deluan/navidrome:0.65.0',
       '-loglevel','error','-nostdin','-f','lavfi','-i',caching && n===2?'anoisesrc=duration=8:amplitude=0.03:seed=42':'sine=frequency='+(220+20*n)+':duration=8',
@@ -237,7 +240,19 @@ try {
     snapshot(source,'启动后')
   }
   await verify(browser, source, true, entry ? size : 0)
-  if(caching){
+  if(limited){
+    const {permissions}=await import('./permissions.mjs')
+    const checkRestored=await permissions(browser,source.player(),password)
+    const backup=join(root,'permission-backup')
+    source.manage('backup',backup)
+    const restored=join(root,'permission-restore')
+    prepare('restore',backup,restored)
+    assert.deepEqual(readFileSync(join(path,'data/yitai-access/users.json')),readFileSync(join(restored,'data/yitai-access/users.json')))
+    const copy=instance(restored)
+    await ready(copy)
+    await checkRestored(copy.player())
+    console.log('目录权限随备份恢复并重新登录通过')
+  }else if(caching){
     await verifyCache(browser,source.player(),password,sampleDir)
   } else if(smoke || process.argv[2]==='--desktop'){
     const desktop=process.argv[2]==='--desktop'
@@ -286,6 +301,7 @@ try {
   console.log('独立实例并存、备份恢复演练通过')
   }
 } catch (error) {
+  if(limited) console.error(error.stack?.match(/permissions\.mjs:\d+/g))
   if(caching) console.error(error.stack?.match(/cache\.mjs:\d+/g))
   console.error('演练失败',error.name,error.stack?.match(/restore\.mjs:\d+/)?.[0] ?? '')
   process.exitCode = 1

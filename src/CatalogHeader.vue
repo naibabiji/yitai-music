@@ -4,13 +4,14 @@ import type { Album, Artist, Category, Playlist, connect } from './api'
 import type { Page } from './catalog'
 import Cover from './Cover.vue'
 
-defineProps<{
+withDefaults(defineProps<{
+  playlists?: boolean
   page: Page
   list: Category
   error: string
   loading: boolean
   load: ReturnType<typeof connect>['cover']
-}>()
+}>(),{playlists:true})
 defineEmits<{
   category: [category: Category]
   back: []
@@ -31,7 +32,7 @@ const tabs = [
 
 <template>
   <div class="categories" v-if="!page.album && !page.artist && !page.playlist" role="group" aria-label="浏览分类">
-    <button v-for="tab in tabs" :key="tab.key" :aria-pressed="page.category===tab.key"
+    <button v-for="tab in tabs.filter(t=>playlists!==false||t.key!=='playlist')" :key="tab.key" :aria-pressed="page.category===tab.key"
       @click="$emit('category', tab.key)"><component :is="tab.icon"/>{{ tab.name }}</button>
   </div>
   <template v-else>

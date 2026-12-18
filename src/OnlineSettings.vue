@@ -32,7 +32,7 @@ defineExpose({sources:()=>show('在线音源')})
       <h2 id="online-title">{{panel}}</h2>
       <button aria-label="关闭设置" @click="dialog?.close()"><X/></button>
     </div>
-    <SourceSettings v-if="panel==='在线音源'" :admin="account.admin"/>
+    <SourceSettings :allow-import="account.permissions?.import" v-if="panel==='在线音源'" :admin="account.admin"/>
     <CacheSettings v-else-if="panel==='在线缓存'" online :scope="onlineScope(account.scope)" @stop="emit('stop')"/>
     <AccountTools v-else-if="panel==='修改密码'" :users="false" @changed="emit('changed')"/>
     <template v-else>
@@ -44,7 +44,7 @@ defineExpose({sources:()=>show('在线音源')})
       <h3>在线播放与显示</h3>
       <slot/>
       <div class="actions">
-        <button @click="show('修改密码')">修改密码</button>
+        <button v-if="account.permissions?.password!==false" @click="show('修改密码')">修改密码</button>
         <button @click="emit('logout')">退出登录</button>
       </div>
     </template>

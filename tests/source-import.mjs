@@ -348,10 +348,10 @@ try {
   await page.locator('input[type=file]').setInputFiles({
     name:'shared.js',mimeType:'text/javascript',buffer:Buffer.from(sharedScript)
   })
-  await page.getByText(/所有登录账号都能读取/).waitFor()
+  await page.getByText(/获授权的账号可以读取/).waitFor()
   assert.equal(await page.evaluate(()=>window.latestSource.shared),false)
   await click('我已了解，确认添加')
-  await page.getByText('已为所有账号添加音源').waitFor()
+  await page.getByText('已为获授权的账号添加音源').waitFor()
   assert.deepEqual(await page.evaluate(()=>[window.latestSource.shared,window.latestSource.resolver]),
     [true,'http://provider.invalid/track/0123456789abcdef0123456789abcdef'])
   assert.equal(await page.getByRole('button',{name:'移除',exact:true}).count(),1)

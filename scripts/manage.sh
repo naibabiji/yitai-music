@@ -390,8 +390,8 @@ case ${1:-menu} in
     elif [[ -f $base/.initializing ]]; then
       die '请先执行 bash manage.sh initialize 完成安装'
     fi
-    mkdir -p -m 700 "$base/data" "$base/sessions" "$base/data/yitai-sources"
-    if (( EUID == 0 )); then chown -h "$LOCAL_UID:$LOCAL_GID" "$base/data" "$base/sessions" "$base/data/yitai-sources"; fi
+    mkdir -p -m 700 "$base/data" "$base/sessions" "$base/data/yitai-sources" "$base/data/yitai-access"
+    if (( EUID == 0 )); then chown -h "$LOCAL_UID:$LOCAL_GID" "$base/data" "$base/sessions" "$base/data/yitai-sources" "$base/data/yitai-access"; fi
     compose config --quiet
     if [[ $1 == initialize ]]; then
       compose up -d navidrome

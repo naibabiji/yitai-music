@@ -42,7 +42,19 @@ export interface Playlist {
 export type Category = 'song' | 'album' | 'artist' | 'playlist' | 'folder'
 export const pageSize = 48
 
+export interface Permissions {
+  restricted:boolean
+  folders:string[]
+  online:boolean
+  shared:boolean
+  import:boolean
+  password:boolean
+  favorites:boolean
+  playlists:boolean
+}
+
 export interface Account {
+  permissions?:Permissions
   scope:string
   id:string
   username:string

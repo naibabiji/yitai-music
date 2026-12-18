@@ -48,6 +48,9 @@ func (a app) proxy(w http.ResponseWriter, r *http.Request, s session) {
 		http.NotFound(w, r)
 		return
 	}
+	if a.limitREST(w, r, s, method, p) {
+		return
+	}
 	req, err := s.request(r.Context(), method, p)
 	if err != nil {
 		fail(w, 502, "请求失败")

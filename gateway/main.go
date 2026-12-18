@@ -24,6 +24,8 @@ const cookieName = "yitai_session"
 const lifetime = 30 * 24 * time.Hour
 
 type session struct {
+	Revision                                         string
+	rights                                           permissions
 	ID, Username, SubsonicSalt, SubsonicToken, Token string
 	Until                                            time.Time
 	Remember                                         bool
@@ -37,6 +39,7 @@ type response struct {
 	}
 }
 type app struct {
+	access    string
 	music     *os.Root
 	sessions  string
 	sources   string
@@ -190,6 +193,10 @@ func (a app) authenticate(w http.ResponseWriter, r *http.Request, old string) {
 		fail(w, code, "无法获取账号信息")
 		return
 	}
+	if code := a.applyPermissions(&s, true); code != 200 {
+		fail(w, code, "无法读取权限")
+		return
+	}
 	a.issue(w, r, s, info, old, input.Remember)
 }
 func (a app) issue(w http.ResponseWriter, r *http.Request, s session, info response, old string, remember bool) {
@@ -277,7 +284,10 @@ func onlineEnabled() bool {
 }
 
 func identity(w http.ResponseWriter, r *http.Request, s session, info response) {
-	account := map[string]any{"online": onlineEnabled(), "scope": s.scope(), "id": s.ID, "username": s.Username, "admin": info.User.AdminRole, "remember": s.Remember}
+	if s.Revision == "" {
+		s.rights = defaultPermissions()
+	}
+	account := map[string]any{"permissions": s.rights, "online": onlineEnabled() && s.rights.Online, "scope": s.browserScope(), "id": s.ID, "username": s.Username, "admin": info.User.AdminRole, "remember": s.Remember}
 	if info.User.AdminRole {
 		if link := adminURL(os.Getenv("YITAI_ADMIN_URL"), r.Host); link != "" {
 			account["adminURL"] = link
@@ -308,8 +318,10 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	onlineRequest := false
 	switch path {
 	case "/api/saveMusic", "/api/resolveMusic", "/api/onlineCatalog", "/api/sources", "/api/sourceScript", "/api/downloadSource", "/api/addSource", "/api/removeSource":
+		onlineRequest = true
 		if !onlineEnabled() {
 			fail(w, 404, "在线音乐已关闭")
 			return
@@ -342,12 +354,20 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "请重新登录")
 		return
 	}
+	if code := a.applyPermissions(&s, false); code != 200 {
+		fail(w, code, "权限已变更或不可用，请重新登录")
+		return
+	}
 	scope := r.Header.Get("X-Yitai-Account")
 	if path == "/rest/stream" {
 		scope = r.URL.Query().Get("scope")
 	}
-	if path != "/api/session" && scope != s.scope() {
+	if path != "/api/session" && scope != s.browserScope() {
 		fail(w, 401, "账号已切换，请刷新页面")
+		return
+	}
+	if !s.rights.permits(path, onlineRequest) {
+		fail(w, 403, "此账号未获授权")
 		return
 	}
 	if path == "/api/logout" {
@@ -379,7 +399,7 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/sources", "/api/sourceScript", "/api/downloadSource", "/api/addSource", "/api/removeSource":
 		a.sourceRequest(w, r, s, info.User.AdminRole)
 	case "/api/browseFolders":
-		s.browseFolders(w, r)
+		a.browseFolders(w, r, s)
 	case "/api/session":
 		identity(w, r, s, info)
 	case "/api/remember":
@@ -398,6 +418,7 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			age = max(1, int(time.Until(updated.Until).Seconds()))
 		}
 		setCookie(w, r, secret, age)
+		updated.rights = s.rights
 		identity(w, r, updated, info)
 	case "/api/password":
 		a.password(w, r, s)
@@ -438,7 +459,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := app{music: root, sessions: "/sessions", sources: "/sources", onlineDir: "/online"}
+	a := app{access: "/access", music: root, sessions: "/sessions", sources: "/sources", onlineDir: "/online"}
 	a.clean("")
 	go func() {
 		for range time.Tick(time.Hour) {

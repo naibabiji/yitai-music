@@ -329,35 +329,8 @@ func (a app) admin(w http.ResponseWriter, r *http.Request, s session) {
 			return
 		}
 		reply(w, 200, res.ScanStatus)
-	case "/api/users":
-		var users []struct {
-			UserName string `json:"userName"`
-			IsAdmin  bool   `json:"isAdmin"`
-		}
-		if native(r.Context(), "GET", "/api/user", s.Token, nil, &users) != 200 {
-			fail(w, 403, "管理授权已过期，请重新登录")
-			return
-		}
-		reply(w, 200, users)
-	case "/api/create":
-		var input struct{ Username, Password string }
-		if !data(r, &input) || strings.TrimSpace(input.Username) == "" || input.Password == "" {
-			fail(w, 400, "请填写用户名与密码")
-			return
-		}
-		var libs []struct {
-			ID int `json:"id"`
-		}
-		if native(r.Context(), "GET", "/api/library", s.Token, nil, &libs) != 200 || len(libs) != 1 {
-			fail(w, 400, "创建用户需要一个可用曲库，请检查曲库数量和账号权限")
-			return
-		}
-		user := map[string]any{"userName": strings.TrimSpace(input.Username), "name": strings.TrimSpace(input.Username), "password": input.Password, "isAdmin": false, "libraries": libs}
-		if native(r.Context(), "POST", "/api/user", s.Token, user, nil) != 200 {
-			fail(w, 400, "无法创建，请检查用户名是否重复或重新登录")
-			return
-		}
-		reply(w, 200, true)
+	case "/api/users", "/api/create", "/api/permissions":
+		a.users(w, r, s)
 	default:
 		http.NotFound(w, r)
 	}

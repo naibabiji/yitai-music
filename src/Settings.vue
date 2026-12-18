@@ -90,7 +90,7 @@ function reset() {
     <p class="account">{{ account.username }} · {{account.admin?'管理员':'普通用户'}} · {{ account.remember?'保持登录 30 天':'浏览器会话' }}</p>
     <label>保持登录 30 天<input type="checkbox" :checked="account.remember" :disabled="changing" @change="remember"></label>
     <div class="options">
-      <button @click="changePanel('修改密码')">修改密码</button>
+      <button v-if="account.permissions?.password!==false" @click="changePanel('修改密码')">修改密码</button>
       <button @click="changePanel('存储与缓存')">存储与缓存</button>
       <button v-if="account.admin" @click="changePanel('上传歌曲')">上传歌曲</button>
       <button v-if="account.admin" @click="dialog?.close();emit('manage')">曲库管理</button>

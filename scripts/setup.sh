@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LOCAL_UID=$(id -u) LOCAL_GID=$(id -g)
-mkdir -p data/yitai-sources music/Smoke
+mkdir -p data/yitai-sources data/yitai-access music/Smoke
 docker compose run --rm --no-deps -T -v "$PWD/music/Smoke:/samples" --entrypoint /bin/sh navidrome -s <<'SH'
 set -eu
 cd /samples

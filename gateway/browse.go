@@ -17,17 +17,23 @@ type folderTrack struct {
 	CoverArt string  `json:"coverArt,omitempty"`
 }
 
-func (s session) browseFolders(w http.ResponseWriter, r *http.Request) {
+func (a app) browseFolders(w http.ResponseWriter, r *http.Request, s session) {
 	var in struct{ Offset int }
 	if !data(r, &in) || in.Offset < 0 || in.Offset > 1<<31-201 {
 		fail(w, 400, "分页参数无效")
 		return
 	}
-	var page []struct {
-		folderTrack
-		Missing bool
-		AlbumID string
+	if s.rights.Restricted {
+		songs, ok := a.allowedSongs(r.Context(), s)
+		if !ok {
+			fail(w, 502, "无法读取文件夹")
+			return
+		}
+		end := min(len(songs), in.Offset+200)
+		reply(w, 200, map[string]any{"songs": songs[min(end, in.Offset):end], "more": len(songs) > end})
+		return
 	}
+	var page []librarySong
 	endpoint := fmt.Sprintf("/api/song?_sort=path&_order=ASC&_start=%d&_end=%d", in.Offset, in.Offset+200)
 	status := native(r.Context(), "GET", endpoint, s.Token, nil, &page)
 	if status != 200 {

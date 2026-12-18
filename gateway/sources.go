@@ -208,7 +208,11 @@ func (a app) sourceRequest(w http.ResponseWriter, r *http.Request, s session, ad
 	var err error
 	switch r.URL.Path {
 	case "/api/sources":
-		shared, e := listSources(filepath.Join(a.sources, "shared"))
+		shared := []sourceInfo{}
+		var e error
+		if s.Revision == "" || s.rights.Shared {
+			shared, e = listSources(filepath.Join(a.sources, "shared"))
+		}
 		if e != nil {
 			err = e
 			break
@@ -234,6 +238,10 @@ func (a app) sourceRequest(w http.ResponseWriter, r *http.Request, s session, ad
 			return
 		}
 		if input.Shared {
+			if s.Revision != "" && !s.rights.Shared {
+				fail(w, 403, "未授权使用共享音源")
+				return
+			}
 			if r.URL.Path == "/api/removeSource" && !admin {
 				fail(w, 403, "只有管理员可以移除共享音源")
 				return
