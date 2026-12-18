@@ -1,0 +1,56 @@
+# Optional IPv4 entry. Only the certificate client uses public HTTP.
+services:
+  ip-renew:
+    image: certbot/certbot:v5.12.0@sha256:dcbbd3a80e18b7f36b2c901ccacf48902a6403feab191f8cc9807a106bd0b52c
+    restart: unless-stopped
+    ports: ["0.0.0.0:80:80"]
+    volumes: ["ipcerts:/etc/letsencrypt"]
+    environment:
+      CERT_NAME: "music-${MUSIC_IPV4:?}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        trap 'exit 0' TERM INT
+        while :; do
+          if certbot renew --non-interactive --cert-name "$$CERT_NAME"; then
+            sleep 43200 &
+          else
+            echo 'IP 证书续签检查失败，一小时后重试' >&2
+            sleep 3600 &
+          fi
+          wait
+        done
+  ip-https:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    ports: ["0.0.0.0:${MUSIC_HTTPS_PORT:?}:443"]
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /var/run/nginx.pid && nginx -t"]
+      interval: 30s
+      start_period: 10s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - ipcerts:/etc/letsencrypt:ro
+      - ./ip.conf.template:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      CERT_NAME: "music-${MUSIC_IPV4:?}"
+      NGINX_ENVSUBST_FILTER: "^CERT_NAME$$"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        /docker-entrypoint.d/20-envsubst-on-templates.sh
+        chain="/etc/letsencrypt/live/$$CERT_NAME/fullchain.pem"
+        last=$$(sha256sum "$$chain")
+        (
+          while sleep 60; do
+            current=$$(sha256sum "$$chain") || continue
+            if [ "$$last" != "$$current" ] && nginx -t && nginx -s reload; then
+              last=$$current
+            fi
+          done
+        ) &
+        exec nginx -g 'daemon off;'
+volumes:
+  ipcerts:

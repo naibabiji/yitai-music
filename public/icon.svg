@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>一台音乐</title>
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#536fff"/>
+      <stop offset="1" stop-color="#2338ba"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ink)" d="M0 0h512v512H0z"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="49">
+    <path stroke="#fff9e7" d="m235 105-107 103 227-12"/>
+    <path stroke="#ffbb59" d="m325 146 58 73"/>
+  </g>
+  <rect x="110" y="258" width="292" height="141" rx="49" fill="#fff9e7"/>
+  <path fill="#2c43c8" d="M184 287a42 42 0 1 0 0 84h144a42 42 0 1 0 0-84Z"/>
+  <g fill="#ffbb59">
+    <circle cx="184" cy="329" r="19"/>
+    <circle cx="328" cy="329" r="19"/>
+  </g>
+</svg>

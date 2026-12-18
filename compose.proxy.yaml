@@ -1,0 +1,12 @@
+# Optional overlay when the existing HTTPS proxy runs in Docker.
+services:
+  player:
+    networks:
+      default: {}
+      proxy:
+        aliases:
+          - ${PLAYER_ALIAS:?Set PLAYER_ALIAS to a unique DNS name}
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK to the existing proxy network}

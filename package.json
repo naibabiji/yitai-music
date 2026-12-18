@@ -1,0 +1,29 @@
+{
+  "name": "yitai-music",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build",
+    "test": "tsc src/lxLimits.ts src/playback.ts src/favorites.ts src/catalog.ts src/lyrics.ts src/profile.ts --target es2022 --module nodenext --outDir .test-build && node --test tests/*.test.mjs",
+    "test:browser": "node --env-file-if-exists=.env tests/browser.mjs",
+    "test:continuous": "node --env-file-if-exists=.env tests/browser.mjs continuous",
+    "test:catalog": "node --env-file-if-exists=.env tests/browser.mjs catalog",
+    "test:touch": "node --env-file-if-exists=.env tests/browser.mjs touch",
+    "test:daily": "node --env-file-if-exists=.env tests/browser.mjs daily",
+    "test:lyrics": "node --env-file-if-exists=.env tests/browser.mjs lyrics"
+  },
+  "dependencies": {
+    "@jitl/quickjs-singlefile-cjs-release-sync": "^0.32.0",
+    "@lucide/vue": "^1.93.0",
+    "js-md5": "0.8.3",
+    "quickjs-emscripten-core": "^0.32.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "playwright": "^1.66.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0",
+    "vue-tsc": "^3.2.0"
+  }
+}

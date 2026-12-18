@@ -1,0 +1,18 @@
+server {
+    listen 443 ssl;
+    ssl_certificate /etc/letsencrypt/live/${CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${CERT_NAME}/privkey.pem;
+    access_log off;
+    error_log /dev/null;
+    location / {
+        resolver 127.0.0.11 valid=5s;
+        set $upstream_player player:8080;
+        proxy_pass http://$upstream_player;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        client_max_body_size 0;
+    }
+}

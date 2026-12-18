@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Local development only. Trusted package and Docker daemon, isolated users and paths.
+set -euo pipefail
+installer=$(realpath "$1")
+test -f "$installer"
+root=$(mktemp -d "$PWD/artifacts/root-rehearsal.XXXXXXXX")
+trap 'rmdir "$root"' EXIT
+docker run --rm -i --network host -v /usr:/usr:ro --tmpfs /usr/local/bin:exec \
+  -v /var/run/docker.sock:/var/run/docker.sock -v "$installer:/installer.run:ro" \
+  -v "$root:$root" -e "testroot=$root" debian:13 bash -se <<'TEST'
+set -euo pipefail
+umask 077
+owner=$(stat -c %u:%g "$testroot")
+chown root:root "$testroot"
+cleanup() {
+  for path in "$testroot"/copy-*; do
+    if [[ -f $path/.env ]] && grep -Eq '^COMPOSE_PROJECT_NAME=music-[a-f0-9-]+$' "$path/.env"; then
+      bash "$path/manage.sh" uninstall >/dev/null
+    fi
+  done
+  rm -rf -- "$testroot"/copy-*
+  chown "$owner" "$testroot"
+}
+trap cleanup EXIT
+for mode in auto custom; do
+  export app=$testroot/copy-$mode
+  python3 - "$mode" <<'PY'
+import http.client,json,os,re,secrets,subprocess as sp,sys
+from pathlib import Path
+app=Path(os.environ["app"])
+password=secrets.token_urlsafe(18)
+manual=sys.argv[1]=="custom"
+answers=[str(app),"1","0" if manual else "",""]+(["testadmin",password,"wrong",password,password] if manual else [""])
+r=sp.run(["bash","/installer.run"],input="\n".join(answers)+"\n",capture_output=True,text=True)
+if r.returncode:
+    print(r.stderr[-1100:])
+    raise SystemExit("安装失败")
+name=re.search(r"管理员账号  (\S+)",r.stdout)[1]
+if manual:
+    assert name=="testadmin" and password not in r.stdout+r.stderr
+else:
+    password=re.search(r"管理员密码  (\S+)",r.stdout)[1]
+def run(*args):
+    return sp.check_output(args,cwd=app,text=True).strip()
+if not manual:
+    m=json.loads(run("bash","manage.sh","panel-info"))
+    assert m["management"]["suggested_user"]=="root" and m["management"]["working_directory"]==str(app)
+port=int(run("docker","compose","--profile","player","port","player","8080").split(":")[-1])
+c=http.client.HTTPConnection("127.0.0.1",port,timeout=8)
+c.request("POST","/api/login",json.dumps(dict(username=name,password=password)),{"X-Yitai":"1","Content-Type":"application/json"})
+assert json.load(c.getresponse())["admin"] is True
+assert run("bash","manage.sh","status","--json")=='{"success":true,"status":"running"}'
+for f in [".env","compose.yaml","manage.sh","panel.py","bootstrap.py","player-api"]:
+    st=(app/f).stat()
+    assert st.st_uid==0 and not (st.st_mode & 0o022)
+    assert password.encode() not in (app/f).read_bytes()
+uid=(app/"data").stat().st_uid
+assert uid and all((app/f).stat().st_uid==uid for f in ["music","sessions"])
+for service in ["navidrome","music-api","player"]:
+    cid=run("docker","compose","--profile","player","ps","-q",service)
+    user=run("docker","inspect","--format","{{.Config.User}}",cid)
+    assert int(user.split(":")[0]) == (101 if service=="player" else uid)
+print(sys.argv[1],"管理员登录、目录属主、非 root 服务、状态 JSON 通过")
+PY
+  env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/root USER=root LOGNAME=root LANG=C.UTF-8 ytmusic status --json
+  ytmusic stop >/dev/null
+  ytmusic status --json | grep -q stopped
+  ytmusic start >/dev/null
+  ytmusic status --json | grep -q running
+  ytmusic uninstall >/dev/null
+  test ! -e /usr/local/bin/ytmusic
+done
+TEST
