@@ -193,6 +193,7 @@ try {
     assert(existsSync(join(release,'THIRD_PARTY_NOTICES.txt')))
   }
   assert(release.startsWith(root + '/yitai-music.'))
+  assert.deepEqual(readFileSync(join(release,'LICENSE')),readFileSync('LICENSE'))
   for (const file of ['data', 'music', 'sessions', '.env', '.env.lan', '.git', 'node_modules']) assert(!existsSync(join(release,file)))
   const path = join(root,'installed')
   const prepare = (...args) => run('bash',['manage.sh',...args],release)

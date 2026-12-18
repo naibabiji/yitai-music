@@ -1,6 +1,8 @@
 {
   "name": "yitai-music",
+  "version": "1.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "build": "vue-tsc --noEmit && vite build",

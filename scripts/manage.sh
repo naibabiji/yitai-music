@@ -149,7 +149,7 @@ destination() {
 }
 copy_release() {
   verify "$base"
-  cp -a "$base"/{player-api,compose.yaml,compose.proxy.yaml,compose.ip.yaml,ip.conf.template,nginx.conf,dist,start.sh,manage.sh,menu.sh,panel.py,bootstrap.py,README.md,THIRD_PARTY_NOTICES.txt,SHA256SUMS,BUILD_ID} "$dest/"
+  cp -a "$base"/{player-api,compose.yaml,compose.proxy.yaml,compose.ip.yaml,ip.conf.template,nginx.conf,dist,start.sh,manage.sh,menu.sh,panel.py,bootstrap.py,README.md,LICENSE,THIRD_PARTY_NOTICES.txt,SHA256SUMS,BUILD_ID} "$dest/"
 }
 isolate() {
   local id user library_new=no

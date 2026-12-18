@@ -6,7 +6,8 @@ umask 077
 runtime=$(bash scripts/prepare-local.sh)
 arch=$(go env GOARCH)
 id=$(cat "$runtime/BUILD_ID")
-name="yitai-music-linux-$arch-$id.tar.gz"
+version=$(node -p "require('./package.json').version")
+name="yitai-music-v$version-linux-$arch-$id.tar.gz"
 mkdir -p artifacts
 (
   cd "$runtime"
