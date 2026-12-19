@@ -106,6 +106,7 @@ function reset() {
     <div class="options">
       <button v-if="account.permissions?.password!==false" @click="changePanel('修改密码')">修改密码</button>
       <button @click="changePanel('存储与缓存')">存储与缓存</button>
+      <a href="/netcheck/" target="_blank" rel="noopener noreferrer">网络诊断 <ExternalLink :size="15"/></a>
       <button v-if="account.admin" @click="changePanel('上传歌曲')">上传歌曲</button>
       <button v-if="account.admin" @click="dialog?.close();emit('manage')">曲库管理</button>
       <button v-if="account.admin" @click="changePanel('用户管理')">用户管理</button>

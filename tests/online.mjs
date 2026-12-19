@@ -194,6 +194,7 @@ try{
  await button('设置').click()
  assert.equal(await toggle.count(),0)
  assert.equal(await button('版本更新').count(),0)
+ assert.equal(await page.getByRole("link",{name:"网络诊断"}).getAttribute("href"),"/netcheck/")
  await button('关闭设置').click()
  admin=true
  await page.reload()
