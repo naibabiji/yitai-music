@@ -48,7 +48,8 @@ try{
  const page=await context.newPage()
  page.setDefaultTimeout(7000)
  let signedIn=true, logouts=0
- let enabled=false, sourcesAvailable=true, lookups=0, admin=false, saves=0, brokenMedia=false
+ let updateResult='error'
+ let failSetting=false, enabled=false, sourcesAvailable=true, lookups=0, admin=false, saves=0, brokenMedia=false
  const kgReads=new Set()
  const requests=[], audio=[], unexpected=[], errors=[]
  let extra=[],badPaths=[],alternate=false,holdMatch=false
@@ -96,7 +97,29 @@ try{
      return json(true)
    }
    if(path==='/api/session'&&!signedIn)return route.fulfill({status:401,json:{error:'未登录'}})
-   if(path==='/api/session')return json({online:enabled,admin,username:'test',id:'test',scope:'scope'})
+   if(path==='/api/updateStatus'){
+     if(updateResult==='starting'){updateResult='done';return json({current:'v1.0.1',supported:true,state:'running',message:'正在切换'})}
+     if(updateResult==='done')return json({current:'v1.0.2',supported:true,state:'success',message:'更新成功'})
+     return json({current:'v1.0.1',supported:true})
+   }
+   if(path==='/api/startUpdate'){
+     assert.ok(admin && req.postDataJSON().version==='v1.0.2')
+     updateResult='starting'
+     return json(true)
+   }
+   if(path==='/api/checkUpdate'){
+     assert.ok(admin && req.headers()['x-yitai-account']==='scope')
+     if(updateResult==='error')return route.fulfill({status:502,json:{error:'无法获取正式版本，请稍后再试'}})
+     if(updateResult==='current')return json({current:'v1.0.1',latest:'v1.0.1',available:false})
+     return json({current:'v1.0.1',latest:'v1.0.2',available:true,notes:'测试更新说明'})
+   }
+   if(path==='/api/setOnline'){
+     assert.ok(admin && req.method()==='POST' && req.headers()['x-yitai-account']==='scope')
+     if(failSetting)return route.fulfill({status:500,json:{error:'保存失败'}})
+     enabled=req.postDataJSON().enabled
+     return json(enabled)
+   }
+   if(path==='/api/session')return json({online:enabled,onlineEnabled:admin?enabled:undefined,playerVersion:admin?'v1.0.1':undefined,admin,username:'test',id:'test',scope:'scope'})
    if(path==='/api/saveMusic'){
      const payload=req.postDataJSON()
      if(!admin || req.method()!=='POST'||url.search||req.headers()['x-yitai-account']!=='scope')errors.push('invalid save request')
@@ -167,6 +190,44 @@ try{
  assert.equal(await button('在线音乐').count(),0)
  assert.equal(await page.getByText('在线音源').count(),0)
  assert.ok(!await page.evaluate(()=>performance.getEntriesByType('resource').some(e=>/online|lxWorker|sources/.test(e.name))))
+ const toggle=page.getByRole('switch',{name:'在线音乐'})
+ await button('设置').click()
+ assert.equal(await toggle.count(),0)
+ assert.equal(await button('版本更新').count(),0)
+ await button('关闭设置').click()
+ admin=true
+ await page.reload()
+ await button('设置').click()
+ await button('版本更新').click()
+ await button('检查更新').click()
+ await page.getByText('无法获取正式版本，请稍后再试').waitFor()
+ updateResult='current'
+ await button('检查更新').click()
+ await page.getByText('暂无更高版本').waitFor()
+ updateResult='new'
+ await button('检查更新').click()
+ await page.getByText('发现新版本 v1.0.2').waitFor()
+ await page.getByText('测试更新说明').waitFor()
+ await button('立即更新').click()
+ await page.getByText('正在切换').waitFor()
+ await button('刷新播放器').waitFor()
+ await button('返回').click()
+ await toggle.waitFor()
+ assert.equal(await toggle.getAttribute('aria-checked'),'false')
+ failSetting=true
+ await toggle.click()
+ await page.getByRole('alert').waitFor()
+ assert.equal(await toggle.getAttribute('aria-checked'),'false')
+ failSetting=false
+ await toggle.click()
+ await page.locator('.mode-switch').waitFor({state:'attached'})
+ assert.equal(await toggle.getAttribute('aria-checked'),'true')
+ await page.reload()
+ await button('设置').click()
+ await toggle.click()
+ await page.locator('.mode-switch').waitFor({state:'detached'})
+ assert.equal(await toggle.getAttribute('aria-checked'),'false')
+ admin=false
  enabled=true
  await page.reload()
  await page.getByText('私人歌曲',{exact:true}).first().click()

@@ -103,19 +103,27 @@ func (a app) loadGrants() (grants, error) {
 	return g, nil
 }
 
-func (a app) saveGrants(g grants) error {
+// Replace only the selected file. Readers see either complete version.
+func (a app) writeAccess(name string, value any) error {
+	if a.access == "" {
+		return errors.New("missing access directory")
+	}
 	f, err := os.CreateTemp(a.access, ".permissions-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(g)
+	err = json.NewEncoder(f).Encode(value)
 	if closeErr := f.Close(); err != nil {
 		return err
 	} else if closeErr != nil {
 		return closeErr
 	}
-	if err := os.Rename(f.Name(), filepath.Join(a.access, "users.json")); err != nil {
+	return os.Rename(f.Name(), filepath.Join(a.access, name))
+}
+
+func (a app) saveGrants(g grants) error {
+	if err := a.writeAccess("users.json", g); err != nil {
 		return err
 	}
 	return os.MkdirAll(filepath.Join(a.access, "initialized"), 0700)
@@ -302,4 +310,29 @@ func codeOrBadGateway(code int) int {
 		return code
 	}
 	return 502
+}
+
+// The environment is the default until the administrator saves an override.
+// A damaged or inaccessible override must not accidentally enable the feature.
+func (a app) onlineEnabled() bool {
+	if a.access != "" {
+		raw, err := os.ReadFile(filepath.Join(a.access, "online.json"))
+		if !os.IsNotExist(err) {
+			return err == nil && strings.TrimSpace(string(raw)) == "true"
+		}
+	}
+	return os.Getenv("ONLINE_MUSIC_ENABLED") == "true"
+}
+
+func (a app) setOnline(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Enabled *bool }
+	if !data(r, &input) || input.Enabled == nil {
+		fail(w, 400, "请选择是否启用在线音乐")
+		return
+	}
+	if err := a.writeAccess("online.json", *input.Enabled); err != nil {
+		fail(w, 500, "未能保存在线音乐设置，请检查服务器磁盘和目录权限")
+		return
+	}
+	reply(w, 200, *input.Enabled)
 }

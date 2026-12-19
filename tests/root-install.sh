@@ -42,7 +42,7 @@ from pathlib import Path
 app=Path(os.environ["app"])
 password=secrets.token_urlsafe(18)
 manual=sys.argv[1]=="custom"
-answers=[str(app),"1","0" if manual else "",""]+(["testadmin",password,"wrong",password,password] if manual else [""])
+answers=[str(app),"1" if manual else "","0" if manual else "",""]+(["testadmin",password,"wrong",password,password] if manual else [""])
 cmd=["bash","/installer.run"]
 if not manual and os.environ["online"]=="online":
     cmd=["script","-qec","cat /online.sh | bash","/dev/null"]
@@ -61,6 +61,20 @@ if not manual:
     m=json.loads(run("bash","manage.sh","panel-info"))
     assert m["management"]["suggested_user"]=="root" and m["management"]["working_directory"]==str(app)
 port=int(run("docker","compose","--profile","player","port","player","8080").split(":")[-1])
+if (app/"BUILD_ID").read_text().strip() != "f49bb9925607fde5":
+    prompts=r.stdout+r.stderr
+    for label,kind in [("新安装目录","其他绝对路径"),("选择访问方式","编号"),("本机播放器端口","其他端口")]:
+        assert re.search(label+r" \[.+?\]\s+直接回车使用默认值，或输入"+kind+"后按回车 > ",prompts),label
+    assert "直接回车自动生成账号和密码" in prompts
+    if manual:
+        assert "请再次输入相同密码后按回车" in prompts
+        assert "两次输入不一致" in prompts and "先用管理菜单 5 固定端口" in prompts
+    else:
+        assert r.stdout.count(password)==1 and "在面板将域名反向代理" in r.stdout
+    summary=r.stdout.split("一台音乐安装成功")[1]
+    for label in ["【访问与存储】","【管理员登录】","【日常管理】","【下一步】",f"http://127.0.0.1:{port}",str(app/"music"),"在线音乐    已包含，默认关闭"]:
+        assert label in summary,label
+    assert "初始管理" not in summary and "ssh -N" not in summary
 c=http.client.HTTPConnection("127.0.0.1",port,timeout=8)
 c.request("POST","/api/login",json.dumps(dict(username=name,password=password)),{"X-Yitai":"1","Content-Type":"application/json"})
 assert json.load(c.getresponse())["admin"] is True

@@ -21,7 +21,7 @@ const locked=computed(()=>loading.value||busy.value)
 const scroller=ref<HTMLElement>()
 const dialog=ref<HTMLDialogElement>()
 const lyricSong=ref<Entry>()
-const action=ref<'重命名歌曲'|'重命名文件夹'|'管理歌词'|'上传歌曲'|'移动歌曲'|'新建文件夹'|'删除歌曲'>()
+const action=ref<'移动文件夹'|'删除文件夹'|'重命名歌曲'|'重命名文件夹'|'管理歌词'|'上传歌曲'|'移动歌曲'|'新建文件夹'|'删除歌曲'>()
 const missing=ref(false),withLyrics=ref(false),deleting=ref<Entry[]>([])
 const renamed=ref<Entry>()
 const name=ref(''),folderError=ref('')
@@ -149,6 +149,44 @@ function open(task:NonNullable<typeof action.value>){
   if(task==='重命名文件夹')name.value=base(filter.value!)
   action.value=task
   dialog.value?.showModal()
+}
+type Preview={songs:number,folders:number,files:number,size:number,version:string}
+const preview=ref<Preview>()
+const targets=computed(()=>library.value?.dirs.filter(dir=>dir!==filter.value && !dir.startsWith(filter.value+'/'))??[])
+async function previewDelete(){
+  if(!filter.value || locked.value)return
+  preview.value=undefined
+  open('删除文件夹')
+  busy.value=true
+  try{preview.value=await api<Preview>('folderPreview',{folder:filter.value})}
+  catch(e){folderError.value=message(e)}
+  finally{busy.value=false}
+}
+async function editFolder(remove:boolean){
+  const folder=filter.value
+  if(!folder||locked.value)return
+  if(remove){
+    if(!preview.value || !confirm('最后确认：永久删除「'+folder+'」及其全部内容？此操作无法撤销。'))return
+  }else if(destination.value===null)return
+  busy.value=true
+  try{
+    let target=parent(folder)
+    if(remove)await api('deleteFolder',{folder,version:preview.value!.version})
+    else target=await api<string>('moveFolder',{folder,dir:destination.value})
+    dialog.value?.close()
+    selection.value.clear()
+    expanded.value.delete(folder)
+    expanded.value.add(target)
+    filter.value=target
+    page.value=1
+    query.value=''
+    busy.value=false
+    await batch('scan')
+    status.value=(remove?'已删除 '+folder:'已移动至 '+target)+'。'+status.value
+  }catch(e){
+    folderError.value=message(e)
+    if(remove)preview.value=undefined
+  }finally{busy.value=false}
 }
 function addDir(dir:string){library.value?.dirs.push(dir)}
 async function create(){
@@ -281,6 +319,10 @@ function remove(item:Entry){
           <button v-if="filter" :disabled="locked||!library" @click="open('重命名文件夹')">重命名文件夹</button>
           <label class="missing"><input type="checkbox" v-model="missing" :disabled="locked" @change="reset">仅看缺词</label>
         </div>
+        <div v-if="filter" class="folder-actions">
+          <button :disabled="locked||!library" @click="open('移动文件夹')"><FolderInput/>移动文件夹</button>
+          <button class="danger" :disabled="locked||!library" @click="previewDelete"><Trash2/>删除文件夹</button>
+        </div>
         <div class="messages" v-if="status||errors.length">
           <p role="status">{{status}}</p>
           <p v-for="(error,i) in errors" :key="i" role="alert">{{error}}</p>
@@ -344,6 +386,24 @@ function remove(item:Entry){
         <p role="alert" v-if="folderError">{{folderError}}</p>
         <button class="primary" :disabled="busy||!name.trim()">创建</button>
       </form>
+      <template v-if="action==='移动文件夹'||action==='删除文件夹'">
+        <p>当前文件夹 · {{filter}}</p>
+        <template v-if="action==='移动文件夹'">
+          <FolderPicker v-model="destination" label="移动到" :dirs="targets" :disabled="locked" @created="addDir"/>
+          <p>整个文件夹将一起移动，不合并同名目录。移动后请检查目录授权和外部歌单。</p>
+          <button class="primary" :disabled="locked||destination===null||destination===parent(filter!)" @click="editFolder(false)">确认移动</button>
+        </template>
+        <template v-else-if="preview">
+          <p>{{preview.folders}} 个子文件夹 · {{preview.files}} 个文件（含 {{preview.songs}} 首歌曲）· {{bytes(preview.size)}}</p>
+          <p>将从服务器永久删除整个文件夹，包括歌词、封面、隐藏文件及其他内容。所有用户都会受到影响，无法撤销。</p>
+          <div class="confirm"><button autofocus :disabled="busy" @click="dialog?.close()">取消</button>
+            <button class="erase" :disabled="busy" @click="editFolder(true)">永久删除文件夹</button>
+          </div>
+        </template>
+        <p v-else-if="busy">正在核对文件夹内容…</p>
+        <p v-if="folderError" role="alert">{{folderError}}</p>
+        <button v-if="folderError&&action==='删除文件夹'" :disabled="busy" @click="previewDelete">重新核对</button>
+      </template>
       <template v-if="action==='移动歌曲'">
         <FolderPicker v-model="destination" label="移动到" :dirs="library?.dirs??[]" :disabled="locked" @created="addDir"/>
         <p>同名 LRC 和 TXT 随歌曲移动，封面保留原处。重名或共用歌词时跳过。</p>
@@ -394,6 +454,8 @@ aside>.tree-name{flex:none}
 .toolbar,.actions{gap:6px}
 .scan{margin-left:auto}
 .danger{color:var(--danger)}
+.folder-actions{display:flex;gap:18px;padding:0 12px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.folder-actions button{min-height:40px;font-size:14px;gap:5px}
 .crumbs{gap:4px;color:var(--muted);overflow:auto;flex:none}
 .crumbs button{min-width:max-content;padding:0 6px}
 .missing{display:flex;align-items:center;gap:5px;margin-left:auto;white-space:nowrap;cursor:pointer}

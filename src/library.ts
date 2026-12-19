@@ -1,3 +1,4 @@
+import { invalidateBrowse } from './browseCache'
 import {api,headers,checkSession} from './api'
 export type Entry={path:string,size:number,modified:number,lyrics?:Entry[],kind?:string}
 export type Library={files:Entry[],size:number,free:number,dirs:string[],count:number,total:number,page:number,pages:number}
@@ -33,6 +34,7 @@ export async function attachLyric(song:string,file:File,replace?:Entry){
   })
   checkSession(res.status)
   if(!res.ok)throw Error((await res.json()).error||'歌词上传失败')
+  invalidateBrowse()
 }
 
 export type Versions={

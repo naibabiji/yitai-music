@@ -268,6 +268,17 @@ func (a app) list(w http.ResponseWriter, r *http.Request, s session) {
 
 func (a app) admin(w http.ResponseWriter, r *http.Request, s session) {
 	switch r.URL.Path {
+	case "/api/updateStatus", "/api/startUpdate":
+		a.updateRequest(w, r)
+	case "/api/checkUpdate":
+		info, err := checkUpdate(r.Context(), client)
+		if err != nil {
+			fail(w, 502, err.Error())
+			return
+		}
+		reply(w, 200, info)
+	case "/api/setOnline":
+		a.setOnline(w, r)
 	case "/api/files", "/api/folders", "/api/storage":
 		a.list(w, r, s)
 	case "/api/folder":
@@ -312,6 +323,8 @@ func (a app) admin(w http.ResponseWriter, r *http.Request, s session) {
 		a.saveMusic(w, r, s)
 	case "/api/upload":
 		a.upload(w, r, r.URL.Query().Get("path"))
+	case "/api/folderPreview", "/api/moveFolder", "/api/deleteFolder":
+		a.editFolder(w, r)
 	case "/api/delete":
 		a.deleteSong(w, r)
 	case "/api/rename":

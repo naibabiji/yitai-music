@@ -44,11 +44,14 @@ export async function permissions(browser,base,password){
   assert(all.artist[0].id)
   assert.deepEqual((await rest('getAlbum',{id:all.album[0].id})).album.song.map(t=>t.id),[id])
   assert.equal((await (await call('/api/browseFolders')).json()).songs.length,1)
+  const index=await (await call('/api/songIndex')).json()
+  assert.deepEqual(index.map(t=>t.id),[id])
+  assert(!('path' in index[0]))
   for(const method of ['getSong','getCoverArt','getLyricsBySongId','star','unstar']){
     assert.equal((await call('/rest/'+method,{id:hidden})).status(),403)
   }
   assert.equal((await guest.request.get(base+'/rest/stream?id='+hidden+'&scope='+scope,{headers:{'X-Yitai-Cache':'1'}})).status(),403)
-  for(const route of ['permissions','password','addSource'])assert.equal((await call('/api/'+route)).status(),403)
+  for(const route of ['permissions','password','addSource','folderPreview','moveFolder','deleteFolder'])assert.equal((await call('/api/'+route)).status(),403)
   assert.equal((await call('/api/sources')).status(),200)
   console.log('子目录播放、同专辑过滤、相似目录名、直接链接、缓存与接口拒绝通过')
   await rest('star',{id})

@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import mediaWorkerURL from './mediaWorker.ts?worker&url'
 import { registerMedia, warmNext } from './mediaClient'
 import { clearAccountMedia } from './mediaStore'
+import SongPager from './SongPager.vue'
 import LibraryTools from './LibraryTools.vue'
 import { FolderCog, ListStart, AudioLines, ArrowRight, ListMusic, LogOut, LoaderCircle, Pause, Play, Search, SkipBack, SkipForward, Library, Plus, X, Clock3, ChevronDown, ChevronUp, ListOrdered, Repeat, Repeat1, Shuffle as ShuffleIcon, Heart } from '@lucide/vue'
 import { destination, Shuffle, type Action, type Mode } from './playback'
@@ -20,6 +21,7 @@ import { ListPlus } from '@lucide/vue'
 import CatalogHeader from './CatalogHeader.vue'
 import Cover from './Cover.vue'
 import { read, store, playbackRecord, restorePlayback } from './profile'
+import { resetBrowse } from './browseCache'
 import { api, bindAccount, type Account, connect, type Category, type Song } from './api'
 
 const username = ref(''), password = ref(''), logged = ref(false)
@@ -52,7 +54,7 @@ function saveSettings(){
     volume:audio.value.volume,muted:audio.value.muted})
 }
 async function enter(user:Account) {
-  bindAccount(user)
+  await bindAccount(user)
   registerMedia(mediaWorkerURL)
   account.value=user
   username.value=user.username
@@ -153,14 +155,41 @@ const { songs: favorites, ids, loading, pending, ready, error: favoriteError,
 const rows = computed<Song[]>(() => showingQueue.value ? queue.value :
   view.value === 'favorites' ? favorites.value : page.value.songs)
 
+const allSongs=computed(()=>view.value==='library' && page.value.category==='song' && !page.value.query)
+const perPage=ref(100),songPage=ref(1),queuePage=ref(1)
+const paged=computed(()=>allSongs.value || showingQueue.value)
+const currentPage=computed(()=>Math.min(showingQueue.value?queuePage.value:songPage.value,Math.max(1,Math.ceil(rows.value.length/perPage.value))))
+const offset=computed(()=>paged.value?(currentPage.value-1)*perPage.value:0)
+const visibleRows=computed(()=>paged.value?rows.value.slice(offset.value,offset.value+perPage.value):rows.value)
+function turn(n:number){
+  if(!Number.isInteger(n)||n<1||n>Math.ceil(rows.value.length/perPage.value))return
+  if(showingQueue.value)queuePage.value=n
+  else songPage.value=n
+  window.scrollTo(0,0)
+}
+function resize(n:number){
+  songPage.value=Math.floor((songPage.value-1)*perPage.value/n)+1
+  queuePage.value=Math.floor((queuePage.value-1)*perPage.value/n)+1
+  perPage.value=n
+  window.scrollTo(0,0)
+}
+let songTop=0
+function rememberSongs(){
+  if(allSongs.value && !browsing.value)songTop=window.scrollY
+}
 function showFavorites() {
+  rememberSongs()
   view.value = 'favorites'
   query.value = ''
   refresh()
 }
-function browse(category: Category = 'song') {
+async function browse(category: Category = 'song') {
+  const returning=!allSongs.value && category==='song' && !query.value.trim()
+  rememberSongs()
   view.value = 'library'
-  return catalog.root(category, query.value)
+  await catalog.root(category, query.value)
+  await nextTick()
+  if(returning && allSongs.value && !browsing.value)window.scrollTo(0,songTop)
 }
 function search() {
   return browse(view.value === 'library' ? page.value.category : 'song')
@@ -304,15 +333,30 @@ function loadSource(song:Song,position:number) {
   buffered.value = []
   audio.value!.src = client.stream(song.id)
 }
-function metadataLoaded() {
+function syncDuration() {
   const el = audio.value!
-  if (Number.isFinite(el.duration)) duration.value = el.duration
-  syncBuffer()
-  if (resumeAt > 0 && resumeAt < duration.value) el.currentTime = resumeAt
+  // Mobile browsers can report a temporary zero during metadata preload.
+  // Keep the library duration and pending seek until the media is ready.
+  if (el.readyState < 1) return
+  const known = Number.isFinite(el.duration) && el.duration > 0
+  if (known) duration.value = el.duration
+  if (!resumeAt) return
+  if (known && resumeAt >= el.duration) {
+    elapsed.value = el.currentTime
+  } else {
+    // Some streams become seekable before a finite duration is available.
+    if (!known && !el.seekable.length) return
+    el.currentTime = resumeAt
+  }
   resumeAt = 0
+}
+function metadataLoaded() {
+  syncDuration()
+  syncBuffer()
 }
 function updateTime() {
   const el = audio.value!
+  if (resumeAt || el.duration !== duration.value) syncDuration()
   if (!el.error && !playbackError.value && !resumeAt && el.readyState >= 1) {
     elapsed.value = el.currentTime
     preloadNext()
@@ -390,7 +434,13 @@ function seek(event: Event) {
 }
 function seekTo(seconds: number) {
   if (!audio.value || playbackError.value || !Number.isFinite(seconds)) return
-  audio.value.currentTime = Math.max(0, Math.min(seconds, duration.value))
+  const target = Math.max(0, Math.min(seconds, duration.value))
+  if (audio.value.readyState < 1 || (!(audio.value.duration > 0) && !audio.value.seekable.length)) {
+    resumeAt = elapsed.value = target
+    return
+  }
+  resumeAt = 0
+  audio.value.currentTime = target
 }
 const showLyrics = ref(false)
 const expanded = ref(false)
@@ -404,6 +454,8 @@ async function expand(value: boolean) {
   else opener.value?.focus({ preventScroll: true })
 }
 async function openQueue() {
+  rememberSongs()
+  queuePage.value=Math.floor(Math.max(0,index.value)/perPage.value)+1
   view.value = 'queue'
   await expand(false)
   const target = document.querySelector<HTMLElement>('.selected .track, nav .active')
@@ -432,6 +484,7 @@ useMediaSession({
   play: () => { if (playbackError.value) retry(); else resume(true) },
 })
 function leave(){
+  resetBrowse(false)
   if (!logged.value) return
   saveProgress()
   record=undefined
@@ -459,6 +512,7 @@ watch(index,saveProgress)
 watch(()=>Math.floor(elapsed.value/5),saveProgress)
 function pageShown(event:PageTransitionEvent) {
   if (event.persisted && logged.value) {
+    resetBrowse()
     api<Account>('session').then(user=>{if(user.scope!==account.value?.scope) leave();else account.value=user}).catch(leave)
   }
 }
@@ -517,7 +571,7 @@ api<Account>('session').then(enter).catch(()=>{checking.value=false})
         <button class="manage-link" v-if="account?.admin" @click="openManager"><FolderCog/>曲库管理</button>
       </nav>
       <CatalogHeader :playlists="account?.permissions?.playlists" v-if="view==='library'" :page="page" :list="list" :loading="browsing"
-        :error="catalogError" :load="client.cover" @category="browse" @back="catalog.back"
+        :error="catalogError" :load="client.cover" @refresh="resetBrowse();browse()" @category="browse" @back="catalog.back"
         @album="catalog.detail({album:$event})" @artist="catalog.detail({artist:$event})"
         @playlist="catalog.detail({playlist:$event})" @more="catalog.loadMore"
         @folder="(path,recursive)=>{query='';catalog.folderAt(path,recursive)}">
@@ -535,27 +589,31 @@ api<Account>('session').then(enter).catch(()=>{checking.value=false})
       </CatalogHeader>
       <div v-if="view!=='library' || (rows.length && !page.folder && !page.album && !page.playlist)" class="heading">
         <h1>{{ showingQueue ? '播放队列' : view==='favorites' ? '我喜欢' : page.query ? '搜索结果' : '全部歌曲' }}</h1>
+        <button v-if="allSongs" class="random-all" @click="mode='shuffle';select()"><ShuffleIcon/>随机播放</button>
         <button class="primary" :disabled="!rows.length" @click="select()"><Play fill="currentColor"/>{{ page.more && view==='library' ? "播放已加载" : "播放全部" }}</button>
       </div>
       <p class="sync-error" v-if="favoriteError && !expanded" role="alert">{{ favoriteError }}<button @click="refresh">重新同步</button></p>
       <p v-if="showingQueue && !rows.length">队列为空，请从曲库添加歌曲。</p>
       <p v-if="view==='favorites' && !rows.length">{{ loading ? '正在同步…' : ready ? '点击歌曲旁的爱心，将喜欢的歌曲收在这里。' : '' }}</p>
       <template v-if="showTracks && rows.length">
+        <SongPager v-if="paged && rows.length>50" :page="currentPage" :total="rows.length" :size="perPage" @turn="turn" @resize="resize"/>
+        <p v-else-if="paged" class="song-total">共 {{rows.length}} 首</p>
         <div class="row columns"><span>#</span><span>歌曲</span><span class="album">专辑</span><Clock3 :size="16"/></div>
-        <div class="row" v-for="(song,i) in rows" :key="i+'-'+song.id"
-          :class="{selected:i===activeRow}">
-          <button class="track" @click="showingQueue && index === i ? toggle() : select(i)">
-            <AudioLines v-if="playing && i===activeRow" class="sound"/>
-            <span v-else class="number">{{ String(i+1).padStart(2,'0') }}</span>
+        <div class="row" v-for="(song,i) in visibleRows" :key="i+'-'+song.id"
+          :class="{selected:i+offset===activeRow}">
+          <button class="track" @click="showingQueue && index === i+offset ? toggle() : select(i+offset)">
+            <AudioLines v-if="playing && i+offset===activeRow" class="sound"/>
+            <span v-else class="number">{{ String(i+offset+1).padStart(2,'0') }}</span>
             <span class="info"><strong>{{ song.title }}</strong><small>{{ view==='library' && page.folder ? song.path?.slice(page.folder.prefix.length)+' · ' : '' }}{{ song.artist }}</small></span>
             <span class="album">{{ song.album }}</span><span>{{ clock(song.duration) }}</span>
           </button>
           <button v-if="current && !showingQueue" aria-label="下一首播放" title="下一首播放" @click="enqueue(song,true)"><ListStart/></button>
           <button v-if="account?.permissions?.playlists!==false" aria-label="添加到歌单" title="添加到歌单" @click="editor={action:'add',song}"><ListPlus/></button>
           <FavoriteButton v-if="account?.permissions?.favorites!==false" :liked="ids.has(song.id)" :ready="ready" :busy="loading || pending.has(song.id)" @click="favorite(song)"/>
-          <button v-if="showingQueue" aria-label="移出队列" title="移出队列" @click="remove(i)"><X/></button>
+          <button v-if="showingQueue" aria-label="移出队列" title="移出队列" @click="remove(i+offset)"><X/></button>
           <button v-else aria-label="加入队列" title="加入播放队列" @click="enqueue(song)"><Plus/></button>
         </div>
+        <SongPager v-if="paged && rows.length>perPage" :page="currentPage" :total="rows.length" :size="perPage" @turn="turn" @resize="resize"/>
         <button v-if="page.more && view==='library' && !catalogError" class="more" :disabled="browsing" @click="catalog.loadMore">{{ browsing ? '加载中…' : '加载更多' }}</button>
       </template>
     </main>
@@ -576,7 +634,7 @@ api<Account>('session').then(enter).catch(()=>{checking.value=false})
         <button v-if="playbackError || stalled" @click="retry">重试</button>
         <button v-if="(playbackError || stalled) && canSkip('next')" @click="advance('next')">跳过</button>
       </div>
-      <audio ref="audio" @progress="syncBuffer" @canplay="syncBuffer" @emptied="buffered=[]"
+      <audio ref="audio" @progress="syncBuffer" @durationchange="metadataLoaded" @canplay="metadataLoaded" @emptied="buffered=[]"
          @playing="playing=true;recovery.reset()" @volumechange="saveSettings" @seeked="syncBuffer();updateTime();saveProgress()" @pause="playing=false;recovery.clearWait();updateTime();saveProgress()"
         @waiting="!audio!.paused && recovery.waiting()" @timeupdate="updateTime" @loadedmetadata="metadataLoaded"
         @ended="recovery.clearWait();advance('ended')" @error="audio!.error && failed()"/>

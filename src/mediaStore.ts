@@ -25,6 +25,7 @@ function open(){
         db.onclose=()=>{connection=undefined}
         resolve(db)
       }
+      request.onblocked=()=>reject(new Error("缓存数据库正在使用中"))
       request.onerror=()=>reject(request.error)
     }).catch(error=>{connection=undefined;throw error})
   }
@@ -57,6 +58,10 @@ function mediaKind(key:string):MediaKind {
   if(key.startsWith('/rest/getCoverArt:')) return 'covers'
   return 'lyrics'
 }
+export function cacheEnabled(scope:string){
+  return transaction(false,async tx=>(await state(tx,scope)).enabled)
+}
+
 export async function usage(scope:string){
   return transaction(false,async tx=>{
     const prefs=await state(tx,scope)

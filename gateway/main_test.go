@@ -105,12 +105,15 @@ func TestAdminLink(t *testing.T) {
 		r := httptest.NewRequest("POST", "/api/session", nil)
 		r.Host = tc.host
 		w := httptest.NewRecorder()
-		identity(w, r, session{ID: "demo"}, info)
+		app{}.identity(w, r, session{ID: "demo"}, info)
 		var data map[string]any
 		if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil {
 			t.Fatal(err)
 		}
 		link, shown := data["adminURL"]
+		if _, ok := data["playerVersion"]; ok != tc.admin {
+			t.Fatal("player version visibility")
+		}
 		if shown != tc.visible || (shown && link != tc.link) || data["version"] != nil {
 			t.Errorf("wrong account response for %+v", tc)
 		}
@@ -136,7 +139,7 @@ func TestOnlineDisabled(t *testing.T) {
 	for _, value := range []string{"true", "false"} {
 		t.Setenv("ONLINE_MUSIC_ENABLED", value)
 		w := httptest.NewRecorder()
-		identity(w, httptest.NewRequest("POST", "/api/session", nil), session{ID: "private"}, response{})
+		app{}.identity(w, httptest.NewRequest("POST", "/api/session", nil), session{ID: "private"}, response{})
 		var user struct {
 			Online bool
 			ID     string

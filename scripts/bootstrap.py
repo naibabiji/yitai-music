@@ -52,14 +52,14 @@ def health(address):
 
 def create(address):
     port = local_port(address)
-    name = ask("管理员账号（回车自动生成账号和密码）  ").strip()
+    name = ask("\n输入管理员账号后按回车，直接回车自动生成账号和密码 > ").strip()
     if not name:
         name = "music-" + secrets.token_hex(4)
         password = ""
     else:
         while True:
-            password = ask("管理员密码（回车自动生成）  ", True)
-            if not password or password == ask("再次输入密码  ", True):
+            password = ask("输入管理员密码后按回车（输入不显示），直接回车自动生成 > ", True)
+            if not password or password == ask("请再次输入相同密码后按回车（输入不显示） > ", True):
                 break
             print("两次输入不一致，请重新输入。", file=sys.stderr)
     generated = not password
@@ -79,7 +79,7 @@ def create(address):
     print("管理员账号  " + name)
     print("管理员密码  " + password if generated else "管理员密码  使用安装时设置的密码")
     if generated:
-        print("请立即保存以上随机凭据，登录后可在设置中修改密码。")
+        print("随机密码仅显示一次，请立即保存。截图前请遮住账号和密码。")
 
 
 if __name__ == "__main__":

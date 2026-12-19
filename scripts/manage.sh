@@ -21,7 +21,7 @@ runtime_identity() {
   local user file
   if (( EUID == 0 )); then
     root_path "$base"
-    for file in "$base"/{manage.sh,menu.sh,panel.py,bootstrap.py,.env,.ip.env,compose*.yaml,SHA256SUMS}; do
+    for file in "$base"/{manage.sh,menu.sh,panel.py,bootstrap.py,update.py,.env,.ip.env,compose*.yaml,SHA256SUMS}; do
       if [[ -e $file || -L $file ]]; then
         [[ -f $file && ! -L $file && $(stat -c %u "$file") == 0 && -z $(find "$file" -maxdepth 0 -perm /022 -print) ]] ||
           die "请检查管理文件的属主和写权限 $file"
@@ -149,7 +149,7 @@ destination() {
 }
 copy_release() {
   verify "$base"
-  cp -a "$base"/{player-api,compose.yaml,compose.proxy.yaml,compose.ip.yaml,ip.conf.template,nginx.conf,dist,start.sh,manage.sh,menu.sh,panel.py,bootstrap.py,README.md,LICENSE,THIRD_PARTY_NOTICES.txt,SHA256SUMS,BUILD_ID} "$dest/"
+  cp -a "$base"/{player-api,compose.yaml,compose.proxy.yaml,compose.ip.yaml,ip.conf.template,nginx.conf,dist,start.sh,manage.sh,menu.sh,panel.py,bootstrap.py,update.py,README.md,LICENSE,THIRD_PARTY_NOTICES.txt,SHA256SUMS,BUILD_ID} "$dest/"
 }
 isolate() {
   local id user library_new=no
@@ -325,7 +325,7 @@ finish() {
 }
 # A menu owns no lock while waiting for input. Each selected operation takes it.
 case ${1:-menu} in
-  menu|recommend) ;;
+  menu|recommend|update) ;;
   *) lock_dir "$base" ;;
 esac
 case ${1:-menu} in
@@ -341,6 +341,17 @@ case ${1:-menu} in
   panel-register) check_owner; panel register ;;
   panel-unregister) panel unregister ;;
   doctor) doctor ;;
+  update)
+    (( EUID == 0 )) || die '请使用安装时的 root 身份更新。'
+    cd "$base"
+    echo '更新将保留配置和曲库，切换程序时播放会短暂中断。'
+    exec python3 -I ./update.py update
+    ;;
+  check-update)
+    verify "$base"
+    check_owner
+    compose exec -T music-api /player-api check-update
+    ;;
   recommend) recommend_port 8863 ;;
   ip|proxy)
     verify "$base"
@@ -392,6 +403,10 @@ case ${1:-menu} in
     fi
     mkdir -p -m 700 "$base/data" "$base/sessions" "$base/data/yitai-sources" "$base/data/yitai-access"
     if (( EUID == 0 )); then chown -h "$LOCAL_UID:$LOCAL_GID" "$base/data" "$base/sessions" "$base/data/yitai-sources" "$base/data/yitai-access"; fi
+    mkdir -p -m 755 "$base/.update"
+    if (( EUID == 0 )) && [[ ! -S $base/.update/trigger.sock && -d /run/systemd/system ]]; then
+      (cd "$base" && python3 -I ./update.py enable) || echo '网页更新服务未启用，可使用 ytmusic update。' >&2
+    fi
     compose config --quiet
     if [[ $1 == initialize ]]; then
       compose up -d navidrome
@@ -403,11 +418,21 @@ case ${1:-menu} in
     compose up -d player
     if [[ -f $ip_file ]]; then compose up -d --wait --wait-timeout 45 ip-renew ip-https; fi
     if [[ $1 == initialize ]]; then
-      python3 -I -X utf8 "$base/bootstrap.py" health "$(compose port player 8080)"
+      player=$(compose port player 8080)
+      python3 -I -X utf8 "$base/bootstrap.py" health "$player"
       if ! grep -qx 'PLAYER_PORT=0' "$base/.env"; then panel_sync register; fi
-      echo '安装成功，播放器健康检查通过'
+      printf '\n========================================\n'
+      echo '  一台音乐安装成功 · 播放器已就绪'
+      echo '========================================'
+      printf '\n【访问与存储】\n播放器地址  http://%s\n' "$player"
+      echo '仅限服务器本机访问，可用于同机反向代理。'
+      printf '安装目录    %s\n曲库目录    %s\n' "$base" "$library"
+      echo '在线音乐    已包含，默认关闭，不附带音源。'
+      printf '\n【管理员登录】\n'
+      # The EXIT trap also preserves generated credentials if startup fails.
+    else
+      addresses
     fi
-    addresses
     ;;
   stop)
     check_owner
@@ -437,6 +462,9 @@ case ${1:-menu} in
   uninstall)
     check_owner
     echo '请先解除 WP Panel 等反代的网站入口，撤销候选不会关闭网站。'
+    if (( EUID == 0 )) && [[ -d /run/systemd/system ]]; then
+      (cd "$base" && python3 -I ./update.py disable)
+    fi
     # Reserve the marker before teardown so a read-only install cannot lose the guard.
     touch "$base/.uninstalled"
     compose down
@@ -473,7 +501,7 @@ case ${1:-menu} in
       restart=1
       compose stop player music-api navidrome
     fi
-    tar --exclude=./.uninstalled --exclude='./.panel-receipt*' --exclude=./.ip.env --exclude=./.ip.pending.* --exclude=./sessions --exclude=./music -cf "$dest/runtime.tar" -C "$base" .
+    tar --exclude=./.update --exclude=./.yt-upgrade --exclude=./.uninstalled --exclude='./.panel-receipt*' --exclude=./.ip.env --exclude=./.ip.pending.* --exclude=./sessions --exclude=./music -cf "$dest/runtime.tar" -C "$base" .
     # Always restore into a private music/ directory, never the live external mount.
     tar --transform='flags=rh;s,^\.,./music,' -rf "$dest/runtime.tar" -C "$library" .
     finish
@@ -486,12 +514,21 @@ case ${1:-menu} in
     (cd "$backup" && grep -Eq '^[[:xdigit:]]{64}  runtime\.tar$' SHA256SUMS && sha256sum --check --quiet SHA256SUMS) || die 'runtime.tar 校验失败，请检查备份'
     destination "$3"
     if [[ $1 == restore ]]; then
-      tar --exclude=./.uninstalled --exclude='./.panel-receipt*' -xpf "$backup/runtime.tar" -C "$dest"
+      tar --exclude=./.update --exclude=./.yt-upgrade --exclude=./.uninstalled --exclude='./.panel-receipt*' -xpf "$backup/runtime.tar" -C "$dest"
     else
       copy_release
       tar -xpf "$backup/runtime.tar" -C "$dest" ./music ./data
     fi
+    # Keep the documented legacy switch when rebuilding .env. Never source a backup.
+    legacy_online=$(tar --occurrence=1 -xOf "$backup/runtime.tar" ./.env | awk '
+      /^[[:space:]]*ONLINE_MUSIC_ENABLED[[:space:]]*=/ {
+        enabled = ($0 ~ /^[[:space:]]*ONLINE_MUSIC_ENABLED[[:space:]]*=[[:space:]]*true[[:space:]]*$/)
+      }
+      END { if (enabled) print "true" }')
     isolate
+    if [[ $legacy_online == true && ! -e $dest/data/yitai-access/online.json ]]; then
+      echo 'ONLINE_MUSIC_ENABLED=true' >> "$dest/.env"
+    fi
     ;;
-  *) die '用法 bash manage.sh menu|panel-info|panel-register|panel-unregister|doctor|install|start|status|stop|restart|paths|port|ip|proxy|logs|backup|restore|upgrade|uninstall' ;;
+  *) die '用法 bash manage.sh menu|update|check-update|panel-info|panel-register|panel-unregister|doctor|install|start|status|stop|restart|paths|port|ip|proxy|logs|backup|restore|upgrade|uninstall' ;;
 esac

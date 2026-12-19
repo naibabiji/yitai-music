@@ -12,6 +12,11 @@ tail -n +"$offset" "$0" > "$work/release.tar.gz"
 echo "@DIGEST@  $work/release.tar.gz" | sha256sum -c --quiet -
 tar --no-same-owner -xzf "$work/release.tar.gz" -C "$work"
 (cd "$work" && sha256sum -c --quiet SHA256SUMS)
-bash "$work/menu.sh" install
+if [[ ${1:-} == update ]]; then
+  cd "${2:-/opt/yitai-music}"
+  python3 -I "$work/update.py" bootstrap
+else
+  bash "$work/menu.sh" install
+fi
 exit 0
 __ARCHIVE_BELOW__

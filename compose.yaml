@@ -28,6 +28,7 @@ services:
       - ./dist/online:/online:ro
       - ./player-api:/player-api:ro
       - ./sessions:/sessions
+      - ./.update:/updates:ro
       - ./data/yitai-sources:/sources
       - ./data/yitai-access:/access
       - type: bind

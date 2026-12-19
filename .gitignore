@@ -16,3 +16,6 @@
 /sessions/
 /player-api
 /.panel-receipt*
+
+/.update/
+/.yt-upgrade/

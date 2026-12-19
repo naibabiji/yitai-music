@@ -5,6 +5,7 @@ import OnlineCatalog from './OnlineCatalog.vue'
 import ModeSwitch from './ModeSwitch.vue'
 import OnlineSettings from './OnlineSettings.vue'
 import { read, store } from './profile'
+import { resetBrowse } from './browseCache'
 import { api, connect, type Account } from './api'
 import { runLX, type OnlineSong } from './lx'
 import NowPlaying from './OnlinePlaying.vue'
@@ -329,6 +330,7 @@ function pauseAndSave(){
   save()
 }
 function leave(){
+  resetBrowse(false)
   pauseAndSave()
   releaseMedia()
   location.replace('/')

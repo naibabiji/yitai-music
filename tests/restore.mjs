@@ -14,11 +14,13 @@ import assert from 'node:assert/strict'
 const root = mkdtempSync(join(tmpdir(), 'music-restore-'))
 const password = randomUUID()
 const copies = []
+const testOnline=process.argv[2]==='--online-setting'
 const limited=process.argv[2]==='--permissions'
 const shared = process.argv[2] === '--shared'
 const caching=process.argv[2]==='--cache'
 const playback = process.argv[2] === '--playback'
-const smoke = playback || process.argv[2] === '--lyrics'
+const catalog=process.argv[2]==='--catalog'
+const smoke = catalog || playback || process.argv[2] === '--lyrics'
 const large = shared || process.argv[2] === '--large'
 const run = (cmd, args, cwd = process.cwd(), env = process.env) =>
   execFileSync(cmd, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
@@ -27,7 +29,7 @@ function instance(path, entry) {
   const env = { ...process.env }
   for (const key of ['COMPOSE_PROJECT_NAME','COMPOSE_FILE','PLAYER_PORT','NAVIDROME_PORT','YITAI_MUSIC_DIR','YITAI_RESTART','PLAYER_ALIAS','PROXY_NETWORK']) delete env[key]
   const settings = readFileSync(join(path,'.env'),'utf8')
-  assert.match(limited?settings.replace('ONLINE_MUSIC_ENABLED=true\n',''):settings,/^COMPOSE_PROJECT_NAME=music-[a-f0-9-]+\nCOMPOSE_FILE=compose.yaml\nNAVIDROME_PORT=0\nPLAYER_PORT=0\n(?:YITAI_RESTART=unless-stopped\n)?$/)
+  assert.match((limited||testOnline)?settings.replace('ONLINE_MUSIC_ENABLED=true\n',''):settings,/^COMPOSE_PROJECT_NAME=music-[a-f0-9-]+\nCOMPOSE_FILE=compose.yaml\nNAVIDROME_PORT=0\nPLAYER_PORT=0\n(?:YITAI_RESTART=unless-stopped\n)?$/)
   if (entry) writeFileSync(join(path,'.env'), settings.replace('COMPOSE_FILE=compose.yaml\n','') +
     Object.entries(entry.env).map(([k,v])=>k+'='+v+'\n').join(''))
   if(limited&&!settings.includes('ONLINE_MUSIC_ENABLED=')) appendFileSync(join(path,'.env'),'ONLINE_MUSIC_ENABLED=true\n')
@@ -127,7 +129,7 @@ function snapshot(copy, phase) {
   console.log(phase,run('docker',['stats','--no-stream','--format','{{.Name}} {{.CPUPerc}} {{.MemUsage}}',...ids]))
 }
 
-async function verify(browser, copy, create, size) {
+async function verify(browser, copy, create, size, toggle=false) {
   await ready(copy)
   const page = await browser.newPage()
   page.setDefaultTimeout(12000)
@@ -148,7 +150,7 @@ async function verify(browser, copy, create, size) {
     await page.getByLabel('用户名').fill('rehearsal')
     await page.getByLabel('密码').fill(password)
     await click('登录')
-    await page.getByRole('button',{name:limited?'曲库首页':'我的曲库'}).waitFor()
+    await page.getByRole('button',{name:(limited||testOnline)?'曲库首页':'我的曲库'}).waitFor()
     // New installations can accept logins before the initial library scan ends.
     const expected=smoke?12:2
     for (let n=0;n<20;n++) {
@@ -156,7 +158,7 @@ async function verify(browser, copy, create, size) {
       const count=await page.locator('.track').count()
       if(count>=expected)break
       if (await page.getByRole('button',{name:'刷新曲库'}).isVisible()) await click('刷新曲库')
-      else if(count>0)await click(limited?'曲库首页':'我的曲库')
+      else if(count>0)await click((limited||testOnline)?'曲库首页':'我的曲库')
     }
     await page.locator('.track').nth(expected-1).waitFor()
     assert.equal(await page.locator('.track').count(), expected)
@@ -168,6 +170,20 @@ async function verify(browser, copy, create, size) {
     await page.locator('audio').evaluate(el => { el.volume = 0.01 })
     await row.locator('.track').click()
     await page.waitForFunction(() => document.querySelector('audio').currentTime > 0.25)
+    if(toggle){
+      await click('设置')
+      const control=page.getByRole('switch',{name:'在线音乐'})
+      assert.equal(await control.getAttribute('aria-checked'),'true')
+      await control.click()
+      await page.locator('.mode-switch').waitFor({state:'detached'})
+      assert.equal((await fetch(copy.player()+'/online/')).status,404)
+      await control.click()
+      await page.locator('.mode-switch').waitFor({state:'attached'})
+      assert.equal((await fetch(copy.player()+'/online/')).status,200)
+      await control.click()
+      await page.locator('.mode-switch').waitFor({state:'detached'})
+      console.log('管理员关闭、开启、再次关闭及网关同步通过')
+    }
     if (size) await verifySeek(page,size)
     if (copy.entry && create) {
       snapshot(copy,'限速播放中')
@@ -235,6 +251,7 @@ try {
   const size = large ? generateTrack(path) : 0
   const entry = shared ? sharedEntry(root,'edge-' + randomUUID().slice(0,12),path,copies) : undefined
   browser = await chromium.launch({channel:'chrome', args:entry?.args})
+  if(testOnline)appendFileSync(join(path,'.env'),'ONLINE_MUSIC_ENABLED=true\n')
   const source = instance(path, entry)
   if (entry) {
     entry.checkMembers(source)
@@ -257,11 +274,20 @@ try {
     await verifyCache(browser,source.player(),password,sampleDir)
   } else if(smoke || process.argv[2]==='--desktop'){
     const desktop=process.argv[2]==='--desktop'
-    const suites=desktop ? [[]] : playback ? [[],['touch'],['daily']] : [['lyrics']]
+    const suites=catalog ? [['catalog']] : desktop ? [[]] : playback ? [[],['touch'],['daily']] : [['lyrics']]
     const script=desktop?'tests/desktop.mjs':'tests/browser.mjs'
     for(const args of suites) console.log(run('node',[script,...args],process.cwd(),{
       ...process.env,NAVIDROME_TEST_USER:'rehearsal',NAVIDROME_TEST_PASSWORD:password,PLAYER_PORT:new URL(source.player()).port
     }))
+    if(catalog){
+      const dir=join(sampleDir,'Bulk','Disc')
+      mkdirSync(dir,{recursive:true})
+      mkdirSync(join(sampleDir,'Destination'))
+      for(let i=0;i<193;i++)cpSync(join(sampleDir,'01.mp3'),join(dir,i+'.mp3'))
+      writeFileSync(join(dir,'cover.jpg'),'demo')
+      const {verifyLibrary}=await import('./full-library.mjs')
+      await verifyLibrary(browser,source.player(),password,sampleDir)
+    }
   } else if (process.argv[2]==='--accounts') {
     await accounts(browser,source.player(),password,root)
   } else {
@@ -284,7 +310,13 @@ try {
   prepare('upgrade',archive,candidate)
   assert.equal(readFileSync(join(candidate,'BUILD_ID'),'utf8'),readFileSync(join(release,'BUILD_ID'),'utf8'))
   const upgraded = instance(candidate)
-  await verify(browser,upgraded,false)
+  await verify(browser,upgraded,false,0,testOnline)
+  if(testOnline){
+    upgraded.manage('restart')
+    await ready(upgraded)
+    assert.equal((await fetch(upgraded.player()+'/online/')).status,404)
+    console.log('重启后网页设置优先于旧环境配置')
+  }
   upgraded.manage('stop')
   source.manage('start')
   await verify(browser, source, false)
@@ -302,6 +334,7 @@ try {
   console.log('独立实例并存、备份恢复演练通过')
   }
 } catch (error) {
+  if(catalog)console.error(error.name,error.stack?.match(/full-library.mjs:\d+/g))
   if(limited) console.error(error.stack?.match(/permissions\.mjs:\d+/g))
   if(caching) console.error(error.stack?.match(/cache\.mjs:\d+/g))
   console.error('演练失败',error.name,error.stack?.match(/restore\.mjs:\d+/)?.[0] ?? '')

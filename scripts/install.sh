@@ -2,9 +2,9 @@
 # Standalone online installer. Keep the release URL and digest together.
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-version=v1.0.0
-asset=yitai-music-v1.0.0-linux-amd64-f49bb9925607fde5.run
-digest=2c759dcc46d3b7788b49e7a001db14de2666c7937ada004db38d149779e66bec
+version=v1.0.2
+asset=yitai-music-v1.0.2-linux-amd64-f047e2ecc1176dad.run
+digest=7334014d4a4db4a95225c85c25b746dcb6bb3f289f99a7242821f129b8af6ec2
 url=https://github.com/naibabiji/yitai-music/releases/download/$version/$asset
 
 fail() { echo "一台音乐 · $*" >&2; exit 1; }
@@ -12,7 +12,7 @@ has() { command -v "$1" >/dev/null; }
 confirm() {
   local choice
   while true; do
-    printf '%s [Y/n] ' "$1"
+    printf '\n%s\n  直接回车继续，输入 n 后按回车取消 > ' "$1"
     IFS= read -r choice || fail '输入中断，已停止。'
     case "$choice" in
       ''|y|Y|yes|YES) return ;;
@@ -137,12 +137,22 @@ main() {
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] ||
     fail "当前正式包只支持 Linux x86_64（AMD64），本机为 $(uname -sm)。"
   (( EUID == 0 )) || fail '请先执行 sudo -i 切换到 root，再粘贴安装命令。'
-  if [[ -e /usr/local/bin/ytmusic || -L /usr/local/bin/ytmusic ]]; then
-    fail '已有 ytmusic 命令。已安装请运行 ytmusic 管理，多实例请使用离线包并指定新目录。'
-  fi
-  if [[ -e /opt/yitai-music || -L /opt/yitai-music ]]; then
-    fail '已有 /opt/yitai-music，未覆盖。请检查原目录和 manage.sh。首次建号中断可在该目录运行 bash manage.sh initialize。'
-  fi
+  case ${1:-install} in
+    install)
+      if [[ -e /usr/local/bin/ytmusic || -L /usr/local/bin/ytmusic ]]; then
+        fail '已有 ytmusic 命令。已安装请运行 ytmusic 管理，多实例请使用离线包并指定新目录。'
+      fi
+      if [[ -e /opt/yitai-music || -L /opt/yitai-music ]]; then
+        fail '已有 /opt/yitai-music，未覆盖。请检查原目录和 manage.sh。首次建号中断可在该目录运行 bash manage.sh initialize。'
+      fi
+      ;;
+    update)
+      [[ $version != v1.0.0 ]] || fail '当前公开安装包还不支持首次接入，请等待新版正式发行。'
+      [[ ${2:-/opt/yitai-music} == /* ]] || fail '请提供原安装目录的绝对路径。'
+      echo '首次接入将保留原曲库和配置，切换程序时播放会短暂中断。'
+      ;;
+    *) fail '请使用 install 全新安装，或使用 update 首次升级。' ;;
+  esac
   ID=unknown
   if [[ -r /etc/os-release ]]; then . /etc/os-release; fi
   echo "系统 ${PRETTY_NAME:-Linux} · x86_64"
@@ -154,6 +164,10 @@ main() {
     fail "下载失败，请检查 GitHub 连接或改用离线安装。下载地址 $url"
   printf '%s  %s\n' "$digest" "$work/music.run" | sha256sum -c --quiet - ||
     fail '安装包校验失败，已停止。请检查网络或代理后重新下载。'
+  if [[ ${1:-} == update ]]; then
+    bash "$work/music.run" update "${2:-/opt/yitai-music}"
+    return
+  fi
   echo '安装包校验通过，正在检查运行环境…'
   apt_ready=no
   base_tools

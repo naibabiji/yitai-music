@@ -2,6 +2,7 @@
 import { ref, onUnmounted, watch } from 'vue'
 import { Settings, Timer, X, ExternalLink } from '@lucide/vue'
 import CacheSettings from './CacheSettings.vue'
+import UpdateSettings from './UpdateSettings.vue'
 import UploadSongs from './UploadSongs.vue'
 import AccountTools from './AccountTools.vue'
 import { api, type Account } from './api'
@@ -16,6 +17,18 @@ const props = defineProps<{
 }>()
 const theme=defineModel<string>('theme',{required:true})
 const changing=ref(false)
+const onlineError=ref('')
+async function toggleOnline(){
+  if(changing.value || !props.account.admin)return
+  changing.value=true
+  onlineError.value=''
+  try {
+    const enabled=await api<boolean>('setOnline',{enabled:!props.account.onlineEnabled})
+    emit('account',{...props.account,onlineEnabled:enabled,online:enabled && props.account.permissions?.online!==false})
+  } catch {
+    onlineError.value='无法确认保存结果，请刷新后检查在线音乐开关。'
+  } finally {changing.value=false}
+}
 async function remember(){
   changing.value=true
   try {
@@ -31,7 +44,7 @@ const sleep = defineModel<number>('sleep', { required:true })
 const dialog = ref<HTMLDialogElement>()
 const rate = defineModel<number>('rate',{required:true})
 const emit=defineEmits<{manage:[],changed:[],refresh:[],account:[value:Account]}>()
-const panel=ref<'设置'|'上传歌曲'|'用户管理'|'修改密码'|'存储与缓存'>('设置')
+const panel=ref<'设置'|'上传歌曲'|'用户管理'|'修改密码'|'存储与缓存'|'版本更新'>('设置')
 const uploadOpened=ref(false)
 function changePanel(next:typeof panel.value){
   panel.value=next
@@ -83,6 +96,7 @@ function reset() {
     <div v-if="uploadOpened" v-show="panel==='上传歌曲'">
       <UploadSongs :active="panel==='上传歌曲'" @refresh="emit('refresh')"/>
     </div>
+    <UpdateSettings v-if="panel==='版本更新' && account.admin && account.playerVersion" :version="account.playerVersion"/>
     <CacheSettings v-if="panel==='存储与缓存'" :scope="account.scope" :admin="account.admin"
       @manage="dialog?.close();emit('manage')"/>
     <AccountTools v-if="panel==='用户管理'||panel==='修改密码'" :key="panel" :users="panel==='用户管理'" @changed="emit('changed')"/>
@@ -95,9 +109,18 @@ function reset() {
       <button v-if="account.admin" @click="changePanel('上传歌曲')">上传歌曲</button>
       <button v-if="account.admin" @click="dialog?.close();emit('manage')">曲库管理</button>
       <button v-if="account.admin" @click="changePanel('用户管理')">用户管理</button>
+      <button v-if="account.admin && account.playerVersion" @click="changePanel('版本更新')">版本更新</button>
       <a v-if="account.admin && account.adminURL" :href="account.adminURL" target="_blank" rel="noopener noreferrer"
         title="在新窗口打开独立管理后台，可能需要重新登录">高级管理 <ExternalLink :size="15"/></a>
     </div>
+    <template v-if="account.admin && account.onlineEnabled!==undefined">
+      <button class="online-toggle" type="button" role="switch" aria-label="在线音乐"
+        :aria-checked="account.onlineEnabled" :disabled="changing" @click="toggleOnline">
+        在线音乐<span aria-hidden="true"></span>
+      </button>
+      <p class="hint">全站设置。开启后，获授权的用户可切换到在线音乐。关闭会保留音源和歌曲。</p>
+      <p v-if="onlineError" role="alert">{{onlineError}}</p>
+    </template>
     <p>播放设置、队列和进度保存在此浏览器。定时停止仅本次有效。</p>
     <h3>播放</h3>
     <label>播放方式<select aria-label="播放方式" v-model="mode">
@@ -127,6 +150,11 @@ function reset() {
 </template>
 
 <style scoped>
+.online-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;padding:0;color:inherit;font:inherit}
+.online-toggle span{display:flex;align-items:center;width:42px;height:24px;padding:3px;box-sizing:border-box;border-radius:16px;background:var(--muted)}
+.online-toggle span::before{content:"";width:18px;height:18px;border-radius:50%;background:white}
+.online-toggle[aria-checked=true] span{background:var(--blue);justify-content:flex-end}
+.hint{margin:0;color:var(--muted)}
 .options{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0}
 .options a{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;text-decoration:none}
 .options button,.options a{background:#eff3ff;border-radius:10px;color:var(--blue)}

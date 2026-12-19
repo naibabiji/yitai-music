@@ -56,3 +56,28 @@ func (a app) browseFolders(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	reply(w, 200, map[string]any{"songs": songs, "more": len(page) == 200})
 }
+
+// One compact collection for local pagination and playback. Do not return
+// native paths, authorization fields or the rest of the upstream metadata.
+func (a app) songIndex(w http.ResponseWriter, r *http.Request, s session) {
+	songs, ok := a.allowedSongs(r.Context(), s)
+	if !ok {
+		fail(w, 502, "曲库读取失败，请重试")
+		return
+	}
+	type track struct {
+		ID         string  `json:"id"`
+		Title      string  `json:"title"`
+		Artist     string  `json:"artist"`
+		Album      string  `json:"album"`
+		Duration   float64 `json:"duration"`
+		CoverArt   string  `json:"coverArt,omitempty"`
+		Track      int     `json:"track,omitempty"`
+		DiscNumber int     `json:"discNumber,omitempty"`
+	}
+	result := make([]track, 0, len(songs))
+	for _, t := range songs {
+		result = append(result, track{t.ID, t.Title, t.Artist, t.Album, t.Duration, t.CoverArt, t.Track, t.DiscNumber})
+	}
+	reply(w, 200, result)
+}

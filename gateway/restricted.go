@@ -31,24 +31,37 @@ func (a app) visible(s session, t librarySong) bool {
 
 func (a app) allowedSongs(ctx context.Context, s session) ([]librarySong, bool) {
 	songs := []librarySong{}
-	if len(s.rights.Folders) == 0 {
+	if s.rights.Restricted && len(s.rights.Folders) == 0 {
 		return songs, true
 	}
+	seen := make(map[string]bool)
 	for offset := 0; ; offset += 200 {
 		var page []librarySong
 		endpoint := fmt.Sprintf("/api/song?_sort=path&_order=ASC&_start=%d&_end=%d", offset, offset+200)
 		// Let Navidrome narrow a single subtree before the exact check.
-		if len(s.rights.Folders) == 1 {
+		if s.rights.Restricted && len(s.rights.Folders) == 1 {
 			endpoint += "&path=" + url.QueryEscape(s.rights.Folders[0]+"/")
 		}
 		if native(ctx, "GET", endpoint, s.Token, nil, &page) != 200 {
 			return nil, false
 		}
 		for _, t := range page {
-			if a.visible(s, t) {
-				t.CoverArt = "mf-" + t.ID
-				songs = append(songs, t)
+			if t.Missing || !songID.MatchString(t.ID) {
+				continue
 			}
+			if seen[t.ID] {
+				return nil, false
+			}
+			seen[t.ID] = true
+			if s.rights.Restricted {
+				if !a.visible(s, t) {
+					continue
+				}
+				t.CoverArt = "mf-" + t.ID
+			} else if t.AlbumID != "" {
+				t.CoverArt = "al-" + t.AlbumID
+			}
+			songs = append(songs, t)
 		}
 		if len(page) < 200 {
 			return songs, true

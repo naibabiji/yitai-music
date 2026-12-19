@@ -15,6 +15,7 @@ withDefaults(defineProps<{
 defineEmits<{
   category: [category: Category]
   back: []
+  refresh: []
   album: [album: Album]
   artist: [artist: Artist]
   playlist: [playlist: Playlist]
@@ -109,7 +110,7 @@ const tabs = [
     <p v-else-if="page.query">没有找到相关结果，试试其他分类。</p>
     <template v-else-if="list==='song' && !page.album && !page.playlist">
       <p>还没有歌曲。首次扫描可能需要一点时间，请稍后刷新曲库。</p>
-      <button @click="$emit('category','song')"><RefreshCw/>刷新曲库</button>
+      <button @click="$emit('refresh')"><RefreshCw/>刷新曲库</button>
     </template>
     <p v-else-if="page.playlist">这个歌单暂时没有歌曲。</p>
     <p v-else-if="list==='playlist'">暂无歌单。点击「新建歌单」，或从歌曲旁添加。</p>

@@ -1,12 +1,12 @@
 {
   "name": "yitai-music",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "build": "vue-tsc --noEmit && vite build",
-    "test": "tsc src/lxLimits.ts src/playback.ts src/favorites.ts src/catalog.ts src/lyrics.ts src/profile.ts --target es2022 --module nodenext --outDir .test-build && node --test tests/*.test.mjs",
+    "test": "tsc src/lxLimits.ts src/playback.ts src/favorites.ts src/catalog.ts src/lyrics.ts src/profile.ts --target es2022 --module nodenext --types vite/client --outDir .test-build && node --test tests/*.test.mjs",
     "test:browser": "node --env-file-if-exists=.env tests/browser.mjs",
     "test:continuous": "node --env-file-if-exists=.env tests/browser.mjs continuous",
     "test:catalog": "node --env-file-if-exists=.env tests/browser.mjs catalog",
@@ -17,7 +17,10 @@
   "dependencies": {
     "@jitl/quickjs-singlefile-cjs-release-sync": "^0.32.0",
     "@lucide/vue": "^1.93.0",
+    "@mediabunny/aac-encoder": "1.66.8",
+    "@mgz-dev/alac": "0.1.1",
     "js-md5": "0.8.3",
+    "mediabunny": "1.66.8",
     "quickjs-emscripten-core": "^0.32.0",
     "vue": "^3.5.0"
   },

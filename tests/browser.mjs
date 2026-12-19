@@ -52,7 +52,7 @@ try {
   else if (process.argv[2] === 'daily') await daily(page, button)
   else await recovery(page, button)
 } catch (error) {
-  console.error('验证失败：' + stage, error.name)
+  console.error('验证失败：' + stage, error.name, error.stack?.match(/browser\.mjs:\d+/g))
   process.exitCode = 1
 } finally {
   await browser?.close()
@@ -266,7 +266,13 @@ async function catalog(page, button) {
   const album = page.locator('.record').filter({ hasText: 'Smoke' })
   const tracks = page.locator('.track strong')
   const first = page.locator('.track').first()
+  // Advance the page clock past the previous result before changing fixtures.
+  const expire=()=>page.evaluate(()=>{
+    const now=Date.now
+    Date.now=()=>now()+61000
+  })
   stage = '首次扫描空库后手动刷新'
+  await expire()
   await page.route('**/rest/search3', route => route.fulfill({
     json: { 'subsonic-response': { status: 'ok', searchResult3: {} } }
   }), {times:1})
@@ -305,6 +311,7 @@ async function catalog(page, button) {
   await album.waitFor()
 
   stage = '专辑加载失败后重试'
+  await expire()
   await page.route('**/rest/getAlbum', route => route.abort(), { times: 1 })
   await album.click()
   await click('重试加载')
@@ -326,6 +333,7 @@ async function catalog(page, button) {
   console.log('歌单读取成功，数量', actual.playlists?.playlist?.length ?? 0)
 
   stage = '模拟歌单重复项、原顺序和队列'
+  await expire()
   const playlist = { id:'demo', name:'Demo Mix', songCount:3 }
   const fixture = data => route => route.fulfill({
     json: { 'subsonic-response': { status:'ok', ...data } }
@@ -345,7 +353,7 @@ async function catalog(page, button) {
   await button('暂停').waitFor()
   await click('下一首')
   await button('暂停').waitFor()
-  assert(await page.locator('.track').last().locator('.sound').count())
+  await page.locator('.track').last().locator('.sound').waitFor()
   await click('查看播放队列')
   assert.deepEqual(await tracks.allTextContents(),expected)
   console.log('模拟歌单 08 → 03 → 08 通过')

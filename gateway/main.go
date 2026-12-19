@@ -39,6 +39,7 @@ type response struct {
 	}
 }
 type app struct {
+	updates   string
 	access    string
 	music     *os.Root
 	sessions  string
@@ -221,7 +222,7 @@ func (a app) issue(w http.ResponseWriter, r *http.Request, s session, info respo
 		return
 	}
 	setCookie(w, r, secret, age)
-	identity(w, r, s, info)
+	a.identity(w, r, s, info)
 }
 
 func revoke(file string) error {
@@ -279,16 +280,15 @@ func adminURL(raw, requestHost string) string {
 	return u.String()
 }
 
-func onlineEnabled() bool {
-	return os.Getenv("ONLINE_MUSIC_ENABLED") == "true"
-}
-
-func identity(w http.ResponseWriter, r *http.Request, s session, info response) {
+func (a app) identity(w http.ResponseWriter, r *http.Request, s session, info response) {
 	if s.Revision == "" {
 		s.rights = defaultPermissions()
 	}
-	account := map[string]any{"permissions": s.rights, "online": onlineEnabled() && s.rights.Online, "scope": s.browserScope(), "id": s.ID, "username": s.Username, "admin": info.User.AdminRole, "remember": s.Remember}
+	enabled := a.onlineEnabled()
+	account := map[string]any{"permissions": s.rights, "online": enabled && s.rights.Online, "scope": s.browserScope(), "id": s.ID, "username": s.Username, "admin": info.User.AdminRole, "remember": s.Remember}
 	if info.User.AdminRole {
+		account["onlineEnabled"] = enabled
+		account["playerVersion"] = playerVersion
 		if link := adminURL(os.Getenv("YITAI_ADMIN_URL"), r.Host); link != "" {
 			account["adminURL"] = link
 		}
@@ -300,7 +300,7 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	path := r.URL.Path
 	if strings.HasPrefix(path, "/online/") {
-		if !onlineEnabled() || (r.Method != "GET" && r.Method != "HEAD") {
+		if !a.onlineEnabled() || (r.Method != "GET" && r.Method != "HEAD") {
 			http.NotFound(w, r)
 			return
 		}
@@ -322,7 +322,7 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/api/saveMusic", "/api/resolveMusic", "/api/onlineCatalog", "/api/sources", "/api/sourceScript", "/api/downloadSource", "/api/addSource", "/api/removeSource":
 		onlineRequest = true
-		if !onlineEnabled() {
+		if !a.onlineEnabled() {
 			fail(w, 404, "在线音乐已关闭")
 			return
 		}
@@ -398,10 +398,12 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		onlineCatalog(w, r)
 	case "/api/sources", "/api/sourceScript", "/api/downloadSource", "/api/addSource", "/api/removeSource":
 		a.sourceRequest(w, r, s, info.User.AdminRole)
+	case "/api/songIndex":
+		a.songIndex(w, r, s)
 	case "/api/browseFolders":
 		a.browseFolders(w, r, s)
 	case "/api/session":
-		identity(w, r, s, info)
+		a.identity(w, r, s, info)
 	case "/api/remember":
 		var preference struct{ Remember bool }
 		if !data(r, &preference) {
@@ -419,7 +421,7 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		setCookie(w, r, secret, age)
 		updated.rights = s.rights
-		identity(w, r, updated, info)
+		a.identity(w, r, updated, info)
 	case "/api/password":
 		a.password(w, r, s)
 	default:
@@ -455,11 +457,32 @@ func (a app) password(w http.ResponseWriter, r *http.Request, s session) {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "version" {
+		fmt.Println(playerVersion)
+		return
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "check-update" || os.Args[1] == "release-info") {
+		info, err := checkUpdate(context.Background(), client)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if os.Args[1] == "release-info" {
+			json.NewEncoder(os.Stdout).Encode(info)
+			return
+		}
+		fmt.Printf("当前版本  %s\n最新正式版  %s\n", info.Current, info.Latest)
+		if info.Available {
+			fmt.Printf("发现更新，查看说明 https://github.com/naibabiji/yitai-music/releases/tag/%s\n", info.Latest)
+		} else {
+			fmt.Println("暂无更高版本。")
+		}
+		return
+	}
 	root, err := os.OpenRoot("/music")
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := app{access: "/access", music: root, sessions: "/sessions", sources: "/sources", onlineDir: "/online"}
+	a := app{updates: "/updates", access: "/access", music: root, sessions: "/sessions", sources: "/sources", onlineDir: "/online"}
 	a.clean("")
 	go func() {
 		for range time.Tick(time.Hour) {

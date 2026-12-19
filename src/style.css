@@ -373,3 +373,10 @@ header:has(.mode-switch) .brand{flex:none}
 }
 @keyframes mode-page{from{opacity:0;transform:translateX(var(--offset))}to{opacity:1;transform:none}}
 @keyframes mode-fade{from{opacity:.2}to{opacity:1}}
+.heading{flex-wrap:wrap}
+.heading .random-all{margin-left:auto;color:var(--blue)}
+.song-total{font-size:14px;color:var(--muted)}
+@media(max-width:540px){
+ .heading .random-all{padding-inline:2px;gap:4px}
+ .row .number{font-size:11px;letter-spacing:-.5px}
+}

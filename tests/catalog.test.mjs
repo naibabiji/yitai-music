@@ -127,3 +127,28 @@ test('整理时歌单已被其他设备修改，拒绝覆盖新顺序',async t=>
   await assert.rejects(connect().replaceTracks({id:'p'},before,[]),/changed/)
   assert.deepEqual(calls,['/rest/getPlaylist'])
 })
+
+test('全部歌曲按完整索引排序，搜索仍使用搜索结果，失败可重试',async()=>{
+  const songs=Array.from({length:205},(_,i)=>({id:String(i),album:'A',track:205-i}))
+  let attempts=0
+  const catalog=useCatalog(()=>({
+    songs:async (q,offset)=>songs.slice(offset,offset+100),
+    songIndex:async ()=>{
+      if(!attempts++)throw Error('offline')
+      return songs
+    }
+  }))
+  await catalog.root('song','')
+  assert.ok(catalog.error.value)
+  assert.equal(catalog.page.value.songs.length,0)
+  await catalog.loadMore()
+  assert.equal(catalog.page.value.songs.length,205)
+  assert.equal(catalog.page.value.songs[0].track,1)
+  assert.equal(catalog.page.value.more,false)
+  await catalog.root('song','A')
+  assert.equal(catalog.page.value.songs[0].track,205)
+  assert.equal(catalog.page.value.more,true)
+  await catalog.loadMore()
+  assert.equal(catalog.page.value.songs.length,200)
+  assert.equal(attempts,2)
+})

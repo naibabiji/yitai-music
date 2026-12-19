@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { invalidateBrowse } from './browseCache'
 import { api } from './api'
 import { HardDrive, RefreshCw } from '@lucide/vue'
 import { configure, type MediaKind, defaults, limits, MiB, usage, type Preferences } from './mediaStore'
@@ -45,6 +46,7 @@ async function update(changes:Partial<Preferences>,clear:boolean|MediaKind=false
   try {
     if(clear || changes.enabled===false)emit('stop')
     await configure(props.scope,changes,clear)
+    if(clear || changes.enabled!==undefined)invalidateBrowse(changes.enabled)
     if(clear) message.value=typeof clear==='string' ? '已清理本机'+categories[clear]+'缓存。' : '已清理本机缓存，服务器文件未受影响。'
   } catch { message.value='操作失败，请检查浏览器存储权限及剩余空间。' }
   await refresh()
@@ -103,7 +105,8 @@ onUnmounted(()=>{clearInterval(timer);lifetime.abort()})
       <p v-else-if="prefs.preload && prefs.enabled && audioReady">浏览器无法区分 Wi-Fi 和移动网络，预加载可能消耗移动流量。</p>
       </template>
       <p>达到上限时优先清理最久未用的内容。退出登录时会尝试清理此账号的缓存。使用共用设备时，建议先关闭自动缓存并手动清理。服务器上的歌曲不受影响。</p>
-      <button :disabled="!total" @click="update({},true)">清理缓存</button>
+      <p class="hint">自动缓存开启时，本页会短时复用列表和搜索结果。刷新页面或清理缓存可重新获取。</p>
+      <button @click="update({},true)">清理缓存</button>
     </fieldset>
     <p role="status">{{ message }}</p>
   </template>

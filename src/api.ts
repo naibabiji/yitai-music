@@ -1,3 +1,5 @@
+import { invalidateBrowse, invalidateLists, reuse, startBrowse } from './browseCache.js'
+import { cacheEnabled } from './mediaStore.js'
 import { asset } from './mediaClient.js'
 import type { Lyrics } from './lyrics.js'
 
@@ -62,15 +64,27 @@ export interface Account {
   remember:boolean
   adminURL?:string
   online?:boolean
+  onlineEnabled?:boolean
+  playerVersion?:string
 }
 export const headers: Record<string,string> = { 'X-Yitai':'1' }
-export function bindAccount(user:Account) {
+export async function bindAccount(user:Account,store=user.scope) {
   headers['X-Yitai-Account']=user.scope
+  const enabled=await cacheEnabled(store).catch(()=>true)
+  if(headers['X-Yitai-Account']===user.scope)startBrowse(user.scope,enabled,store)
 }
 export function checkSession(status:number) {
   if (status===401) window.dispatchEvent(new Event('sessionexpired'))
 }
-export async function api<T = boolean>(action:string, input?:unknown, cancel?:AbortSignal):Promise<T> {
+export function api<T = boolean>(action:string, input?:unknown, cancel?:AbortSignal):Promise<T> {
+  const load=()=>send<T>(action,input,cancel)
+  if(!cancel && (action==='songIndex' || action==='browseFolders' || action==='onlineCatalog')){
+    return reuse(action+':'+JSON.stringify(input),load)
+  }
+  return load()
+}
+
+async function send<T>(action:string,input?:unknown,cancel?:AbortSignal):Promise<T> {
   const timeout=AbortSignal.timeout(action==='saveMusic'?60000:30000)
   const res = action==='versions' && input && typeof input==='object' && 'id' in input
     ? await asset('/api/versions',headers,JSON.stringify(input),AbortSignal.timeout(30000))
@@ -83,11 +97,26 @@ export async function api<T = boolean>(action:string, input?:unknown, cancel?:Ab
   if (!['session','login'].includes(action)) checkSession(res.status)
   const body = await res.json()
   if (!res.ok) throw new Error(body.error ?? '请求失败')
+  if(['scan','moveFolder','deleteFolder','saveMusic','rename','delete','move','removeLyric','reassign'].includes(action) ||
+      (action==='scanStatus' && !body.Scanning))invalidateBrowse()
   return body
 }
 
+const browseMethods=new Set(['search3','getAlbumList2','getArtists','getArtist','getAlbum','getPlaylists','getPlaylist','getStarred2'])
+type Options=Record<string,string|string[]>
+
 export function connect(cacheAssets=true) {
-  async function request(method: string, options: Record<string, string|string[]> = {}) {
+  function request(method:string,options:Options={}) {
+    const load=()=>live(method,options)
+    if(browseMethods.has(method))return reuse(method+':'+JSON.stringify(options),load)
+    if(['createPlaylist','updatePlaylist','deletePlaylist','star','unstar'].includes(method)){
+      // A lost response can still mean the server applied the change.
+      return load().finally(invalidateLists)
+    }
+    return load()
+  }
+
+  async function live(method:string,options:Options) {
     const body = new URLSearchParams()
     for (const [key, value] of Object.entries(options)) for (const item of [value].flat()) body.append(key,item)
     const response = cacheAssets && method==='getLyricsBySongId' ? await asset('/rest/'+method,headers,body,AbortSignal.timeout(15000)) : await fetch('/rest/' + method, {
@@ -133,6 +162,7 @@ export function connect(cacheAssets=true) {
     async tracks(id: string): Promise<Song[]> {
       return (await request('getAlbum', { id })).album?.song ?? []
     },
+    songIndex(){return api<Song[]>('songIndex')},
     folderPage(offset:number) {
       return api<{songs:Song[],more:boolean}>('browseFolders',{offset})
     },
@@ -149,9 +179,12 @@ export function connect(cacheAssets=true) {
       return request('deletePlaylist',{id})
     },
     async replaceTracks(playlist:Playlist, before:Song[], songs:Song[]) {
-      const latest = (await request('getPlaylist',{id:playlist.id})).playlist
+      const latest = (await live('getPlaylist',{id:playlist.id})).playlist
       if (latest.songCount!==before.length || (latest.entry?.length ?? 0)!==before.length ||
-          before.some((song,i)=>song.id!==latest.entry[i].id)) throw new Error('changed')
+          before.some((song,i)=>song.id!==latest.entry[i].id)) {
+        invalidateLists()
+        throw new Error('changed')
+      }
       if (!songs.length) {
         return request('updatePlaylist',{playlistId:playlist.id,songIndexToRemove:before.map((_,i)=>String(i))})
       }
@@ -171,7 +204,7 @@ export function connect(cacheAssets=true) {
     },
     async favorites(): Promise<Song[]> {
       const result = await request("getStarred2")
-      return result.starred2?.song ?? []
+      return result.starred2?.song?.slice() ?? []
     },
     async setFavorite(id: string, liked: boolean) {
       await request(liked ? "star" : "unstar", { id })

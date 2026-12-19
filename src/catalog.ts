@@ -50,7 +50,7 @@ async function fetchPage(client: Session, selection: Selection, previous?: Page)
   } else if (category === 'playlist') {
     page.playlists = await client.playlists(query)
   } else if (album) {
-    page.songs = (await client.tracks(album.id)).sort(trackOrder)
+    page.songs = (await client.tracks(album.id)).slice().sort(trackOrder)
   } else if (artist) {
     page.albums = await client.artistAlbums(artist.id)
   } else if (category === 'album') {
@@ -63,8 +63,13 @@ async function fetchPage(client: Session, selection: Selection, previous?: Page)
     page.more = !!query && items.length === pageSize
   } else {
     const items = await client.songs(query, previous?.songs.length ?? 0)
-    page.songs = (previous?.songs ?? []).concat(items)
-    page.more = items.length === 100
+    if (!query && items.length >= 100) {
+      // Use a single compact, permission-filtered index for the whole queue.
+      page.songs = (await client.songIndex()).slice()
+    } else {
+      page.songs = (previous?.songs ?? []).concat(items)
+    }
+    page.more = !!query && items.length === 100
     if (!query) {
       page.songs.sort((a, b) => (a.album || '').localeCompare(b.album || '') || trackOrder(a, b))
     }
