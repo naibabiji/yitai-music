@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Activity, CheckCircle2, AlertCircle, Copy } from '@lucide/vue'
-import { diagnose } from './diagnosis'
+import { LoginRequired, diagnose } from './diagnosis'
 type Result=Awaited<ReturnType<typeof diagnose>>
 const current=ref<Result>(), previous=ref<Result>()
 const stage=ref(''), message=ref(''), fallback=ref(false)
@@ -13,7 +13,10 @@ async function run(){
     const result=await diagnose(s=>stage.value=s)
     previous.value=current.value
     current.value=result
-  } catch { message.value='未完成检测，请保持页面在前台并重新检测。' }
+  } catch (err) {
+    current.value=previous.value=undefined
+    message.value=err instanceof LoginRequired?'请登录后重新打开网络诊断。':'未完成检测，请保持页面在前台并重新检测。'
+  }
   finally {stage.value=''}
 }
 const report=computed(()=>['一台音乐 · 网络诊断 · 192 kbps',current.value?.title,
@@ -57,7 +60,7 @@ const comparison=computed(()=>previous.value?.rows.map(old=>{
       <p v-for="line in comparison" :key="line">{{line}}</p>
     </aside>
     <details><summary>技术详情</summary>
-      <p>测试音频 192 kbps。分段速度含等待时间，节点仅在响应提供标识时显示。</p>
+      <p>连接成功率统计音乐服务、音频开头和中段三次请求中收到 HTTP 响应的比例。收到响应后仍可能下载失败。测试音频 192 kbps，分段速度含等待时间，节点仅在响应提供标识时显示。</p>
       <p v-for="r in current.rows" :key="r.name">{{r.name}}<br>{{r.detail}}</p>
     </details>
   </article>

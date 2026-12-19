@@ -199,6 +199,7 @@ try{
  admin=true
  await page.reload()
  await button('设置').click()
+ assert.equal(await page.getByRole("link",{name:"网络诊断"}).getAttribute("href"),"/netcheck/")
  await button('版本更新').click()
  await button('检查更新').click()
  await page.getByText('无法获取正式版本，请稍后再试').waitFor()

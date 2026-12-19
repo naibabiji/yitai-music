@@ -39,12 +39,13 @@ type response struct {
 	}
 }
 type app struct {
-	updates   string
-	access    string
-	music     *os.Root
-	sessions  string
-	sources   string
-	onlineDir string
+	updates     string
+	access      string
+	music       *os.Root
+	sessions    string
+	sources     string
+	onlineDir   string
+	netcheckDir string
 }
 
 var client = &http.Client{Timeout: 15 * time.Second}
@@ -336,7 +337,15 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, true)
 		return
 	}
-	if path != "/rest/stream" && (r.Method != "POST" || r.Header.Get("X-Yitai") != "1") {
+	// Navigations and audio elements cannot send the account header.
+	// Only these read-only resources use the current session directly.
+	diagnostic := path == "/netcheck/" || path == "/netcheck/sample.wav"
+	if diagnostic {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.NotFound(w, r)
+			return
+		}
+	} else if path != "/rest/stream" && (r.Method != "POST" || r.Header.Get("X-Yitai") != "1") {
 		fail(w, 403, "请求无效")
 		return
 	}
@@ -362,7 +371,7 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if path == "/rest/stream" {
 		scope = r.URL.Query().Get("scope")
 	}
-	if path != "/api/session" && scope != s.browserScope() {
+	if !diagnostic && path != "/api/session" && scope != s.browserScope() {
 		fail(w, 401, "账号已切换，请刷新页面")
 		return
 	}
@@ -389,6 +398,15 @@ func (a app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			revoke(file)
 		}
 		fail(w, code, "账号验证失败，请重试")
+		return
+	}
+	if diagnostic {
+		name := "index.html"
+		if path == "/netcheck/sample.wav" {
+			name = "sample.wav"
+			w.Header().Set("Content-Type", "audio/wav")
+		}
+		http.ServeFile(w, r, filepath.Join(a.netcheckDir, name))
 		return
 	}
 	switch path {
@@ -482,7 +500,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := app{updates: "/updates", access: "/access", music: root, sessions: "/sessions", sources: "/sources", onlineDir: "/online"}
+	a := app{updates: "/updates", access: "/access", music: root, sessions: "/sessions", sources: "/sources", onlineDir: "/online", netcheckDir: "/netcheck"}
 	a.clean("")
 	go func() {
 		for range time.Tick(time.Hour) {

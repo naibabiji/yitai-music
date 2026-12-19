@@ -26,6 +26,7 @@ services:
     depends_on: [navidrome]
     volumes:
       - ./dist/online:/online:ro
+      - ./dist/netcheck:/netcheck:ro
       - ./player-api:/player-api:ro
       - ./sessions:/sessions
       - ./.update:/updates:ro

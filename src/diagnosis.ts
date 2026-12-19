@@ -1,3 +1,4 @@
+export class LoginRequired extends Error {}
 const sample = '/netcheck/sample.wav'
 const now = () => performance.now()
 const elapsed = (start:number) => Math.max(1, Math.round(now()-start))
@@ -5,7 +6,7 @@ const fresh = (path:string) => path+'?check='+Date.now()
 type Level = 0|1|2
 type Row = {name:string, level:Level, text:string, detail:string, speed?:number}
 
-async function probe(name:string, offset?:number):Promise<Row> {
+async function probe(name:string, offset?:number):Promise<Row & {status:number}> {
   const controller = new AbortController()
   const timer = setTimeout(()=>controller.abort(),15000)
   const start = now()
@@ -13,10 +14,11 @@ async function probe(name:string, offset?:number):Promise<Row> {
   const size = offset===0 ? 262144 : 131072
   try {
     const response = await fetch(fresh(offset===undefined?'/api/health':sample),{
-      signal:controller.signal, cache:'no-store', credentials:'omit', redirect:'error',
+      signal:controller.signal, cache:'no-store', credentials:'same-origin', redirect:'error',
       headers: offset===undefined ? {} : {Range:'bytes='+offset+'-'+(offset+size-1)}
     })
     status=response.status
+    if(status===401 || status===403) throw new LoginRequired()
     const node=response.headers.get('cf-ray')?.match(/^[a-f0-9]+-([A-Z]{3})$/i)
     if(node) edge=' · Cloudflare '+node[1].toUpperCase()
     if(offset===undefined){
@@ -34,7 +36,8 @@ async function probe(name:string, offset?:number):Promise<Row> {
       }
       if(bytes!==size) error='只收到部分音频或长度异常'
     }
-  } catch {
+  } catch (err) {
+    if(err instanceof LoginRequired) throw err
     error=controller.signal.aborted?'等待 15 秒仍未完成':status?'响应中断或内容异常':'无法连接'
   } finally {
     clearTimeout(timer)
@@ -46,7 +49,7 @@ async function probe(name:string, offset?:number):Promise<Row> {
   if(offset!==undefined) detail.push(bytes+' B',first?'首字节 '+first+' ms':'未收到音频',speed===undefined?'未测速':speed+' kbps')
   const slow=speed!==undefined && speed<192
   const warn=speed===undefined ? ms>2000 : speed<320 || first>2000
-  return {name,level:error||slow?2:warn?1:0, speed,detail:detail.join(' · ')+edge,
+  return {name,status,level:error||slow?2:warn?1:0, speed,detail:detail.join(' · ')+edge,
     text:error || (slow?'下载跟不上播放':warn?'响应偏慢或速度余量较小':'正常')}
 }
 
@@ -94,9 +97,17 @@ export async function diagnose(progress:(s:string)=>void){
   const transfer=Math.max(head.level,middle.level)
   const level=Math.max(playLevel,transfer,health.level)
   const tips:string[]=[]
-  const connected=health.detail.startsWith('HTTP') || [head,middle].some(r=>r.detail.startsWith('HTTP'))
-  rows.unshift({name:'服务器连接',level:connected?0:2,text:connected?'可以访问':'未收到响应',detail:'本站请求'},health,head,middle)
-  if(!connected) tips.push('未收到服务器响应，请先检查设备联网和站点是否可用。')
+  const startupOnly=rows.length===3 && rows[0].level>0 && rows.slice(1).every(r=>r.level===0)
+  const checks=[health,head,middle]
+  const total=checks.length
+  const replies=checks.filter(r=>r.status>0).length
+  const percent=Math.round(replies*1000/total)/10
+  rows.unshift({
+    name:'服务器连接',level:replies===total?0:replies?1:2,
+    text:replies===total?'可以访问':replies?'部分请求无响应':'未收到响应',
+    detail:`请求次数 ${total} 次 · 收到响应 ${replies} 次 · 连接成功率 ${percent}%`
+  },...checks)
+  if(!replies) tips.push('未收到服务器响应，请先检查设备联网和站点是否可用。')
   else if(health.level===2) tips.push('音乐服务未通过检查。请管理员检查网关和曲库服务。')
   else if(health.level) tips.push('音乐服务响应慢，打开曲库可能需要多等一会儿。')
   if(transfer){
@@ -104,6 +115,8 @@ export async function diagnose(progress:(s:string)=>void){
     tips.push(middle.level>head.level?'歌曲开头加载较好，中途可能卡住或无法跳转。':'音频传输不够顺畅，播放时可能需要等待。')
     tips.push('请换用 Wi-Fi 或移动数据再测一次。若始终无法按位置下载，请管理员检查代理的分段下载设置。')
     if(rows.some(r=>r.detail.includes('Cloudflare'))) tips.push('检测到 Cloudflare。管理员可对比直连结果，单次检测无法确定故障在哪一段。')
+  } else if(startupOnly) {
+    tips.push('开始播放时等待较久，之后连续播放和跳转都很顺畅。')
   } else if(playLevel) tips.push('分段下载正常，但实播不顺畅。请保持页面在前台重测，或换浏览器试试。')
   if(!level) tips.push('本次测试音频播放顺畅。若只有个别歌曲异常，请检查文件格式或在线音源。')
   return {rows,tips,level,title:['良好 · 测试播放顺畅','一般 · 可能需要等待','较差 · 检测到异常'][level]}

@@ -26,12 +26,27 @@ export async function accounts(browser,base,password,samples){
     await click('登录')
     await page.locator('.track').first().waitFor()
   }
+  const checkDiagnosis=async status=>{
+    for(const path of ['/netcheck/','/netcheck/sample.wav?check=1']){
+      const res=await context.request.get(base+path,{headers:path.includes('.wav')?{Range:'bytes=360000-491071'}:{}})
+      assert.equal(res.status(),status===200 && path.includes('.wav')?206:status)
+      if(status===200 && path.includes('.wav')) assert.equal((await res.body()).length,131072)
+    }
+    if(status!==200) return
+    const diagnostic=await context.newPage()
+    await diagnostic.goto(base+'/netcheck/')
+    await diagnostic.getByRole('button',{name:'开始检测'}).click()
+    await diagnostic.getByText('良好 · 测试播放顺畅').waitFor({timeout:30000})
+    await diagnostic.close()
+  }
   let stage='保持登录'
   try{
     await page.goto(base)
     await label('用户名').waitFor()
     assert.doesNotMatch(await page.locator('.login').innerText(),/navidrome/i)
+    await checkDiagnosis(401)
     await login('rehearsal',password)
+    await checkDiagnosis(200)
     const cookie=(await page.context().cookies()).find(c=>c.name==='yitai_session')
     assert(cookie.httpOnly && cookie.expires>Date.now()/1000+29*86400)
     assert.equal(await page.evaluate(()=>document.cookie.includes('yitai_session')),false)
@@ -419,9 +434,11 @@ export async function accounts(browser,base,password,samples){
     await oldPage.getByLabel('用户名',{exact:true}).waitFor()
     await label('用户名').waitFor()
     assert.equal(await call('session'),401)
+    await checkDiagnosis(401)
     stage='普通用户权限'
     await label('保持登录 30 天').uncheck()
     await login('listener',other)
+    await checkDiagnosis(200)
     stage='旧标签页账号隔离'
     const statuses=await oldPage.evaluate(async scope=>{
       const headers={'X-Yitai':'1','X-Yitai-Account':scope}
