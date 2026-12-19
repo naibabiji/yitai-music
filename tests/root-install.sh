@@ -3,10 +3,13 @@
 set -euo pipefail
 installer=$(realpath "$1")
 test -f "$installer"
+# Optional end-to-end check with the pinned release and local download fixture.
+online=${2:-no}
 root=$(mktemp -d "$PWD/artifacts/root-rehearsal.XXXXXXXX")
 trap 'rmdir "$root"' EXIT
 docker run --rm -i --network host -v /usr:/usr:ro --tmpfs /usr/local/bin:exec \
   -v /var/run/docker.sock:/var/run/docker.sock -v "$installer:/installer.run:ro" \
+  -v "$PWD/scripts/install.sh:/online.sh:ro" -e "online=$online" \
   -v "$root:$root" -e "testroot=$root" debian:13 bash -se <<'TEST'
 set -euo pipefail
 umask 077
@@ -22,6 +25,15 @@ cleanup() {
   chown "$owner" "$testroot"
 }
 trap cleanup EXIT
+if [[ $online == online ]]; then
+  cat > /usr/local/bin/curl <<'CURL'
+#!/bin/bash
+while [[ $# -gt 1 && $1 != -o ]]; do shift; done
+[[ $1 == -o ]] || exit 1
+cp /installer.run "$2"
+CURL
+  chmod 755 /usr/local/bin/curl
+fi
 for mode in auto custom; do
   export app=$testroot/copy-$mode
   python3 - "$mode" <<'PY'
@@ -31,7 +43,10 @@ app=Path(os.environ["app"])
 password=secrets.token_urlsafe(18)
 manual=sys.argv[1]=="custom"
 answers=[str(app),"1","0" if manual else "",""]+(["testadmin",password,"wrong",password,password] if manual else [""])
-r=sp.run(["bash","/installer.run"],input="\n".join(answers)+"\n",capture_output=True,text=True)
+cmd=["bash","/installer.run"]
+if not manual and os.environ["online"]=="online":
+    cmd=["script","-qec","cat /online.sh | bash","/dev/null"]
+r=sp.run(cmd,input="\n".join(answers)+"\n",capture_output=True,text=True)
 if r.returncode:
     print(r.stderr[-1100:])
     raise SystemExit("安装失败")
