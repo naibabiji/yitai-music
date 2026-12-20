@@ -59,9 +59,12 @@ function mediaKind(key:string):MediaKind {
   return 'lyrics'
 }
 export function cacheEnabled(scope:string){
-  return transaction(false,async tx=>(await state(tx,scope)).enabled)
+  return cachePreferences(scope).then(prefs=>prefs.enabled)
 }
 
+export function cachePreferences(scope:string){
+  return transaction(false,tx=>state(tx,scope))
+}
 export async function usage(scope:string){
   return transaction(false,async tx=>{
     const prefs=await state(tx,scope)

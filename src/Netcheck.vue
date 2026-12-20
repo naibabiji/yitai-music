@@ -1,7 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { Activity, CheckCircle2, AlertCircle, Copy } from '@lucide/vue'
 import { LoginRequired, diagnose } from './diagnosis'
+const players=ref<string[][][]>([])
+const diagnostics=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('yitai-library-diagnostics')
+if(diagnostics) diagnostics.onmessage=event=>{
+  if(Array.isArray(event.data)) players.value.push(event.data)
+}
+function inspect(){
+  players.value=[]
+  diagnostics?.postMessage('inspect')
+}
+onMounted(inspect)
+onUnmounted(()=>diagnostics?.close())
 type Result=Awaited<ReturnType<typeof diagnose>>
 const current=ref<Result>(), previous=ref<Result>()
 const stage=ref(''), message=ref(''), fallback=ref(false)
@@ -64,6 +75,16 @@ const comparison=computed(()=>previous.value?.rows.map(old=>{
       <p v-for="r in current.rows" :key="r.name">{{r.name}}<br>{{r.detail}}</p>
     </details>
   </article>
+  <div class="cache-check">
+    <h2>私人曲库缓存</h2>
+    <p>保留播放器标签页，切歌后点下方按钮更新。传输量只统计本次播放已读取的服务器音频正文，不含预加载、封面和请求头。</p>
+    <button class="copy" @click="inspect">刷新缓存状态</button>
+    <p v-if="!players.length">{{diagnostics?'等待同一浏览器中的播放器回应。':'浏览器不支持跨标签查询。'}}</p>
+    <div v-for="(rows,index) in players" :key="index">
+      <h3 v-if="players.length>1">播放器 {{index+1}}</h3>
+      <div class="row" v-for="[label,value] in rows" :key="label"><span>{{label}}</span><strong>{{value}}</strong></div>
+    </div>
+  </div>
   <footer>结果仅保留在本页。切换网络后重新检测可对比上一次结果。</footer>
 </template>
 <style>
@@ -72,7 +93,7 @@ body{margin:0}main{max-width:560px;margin:auto;padding:32px 18px}
 header,.actions,button,.row{display:flex;align-items:center;gap:10px}
 header{font-weight:600}h1{margin:22px 0 0;font-size:28px}h2{margin:8px 0;font-size:20px}
 p,footer{color:#536177;margin:8px 0}footer{font-size:13px;margin-top:18px}
-article,section{background:white;border-radius:20px;padding:20px;margin-top:18px}
+article,section,.cache-check{background:white;border-radius:20px;padding:20px;margin-top:18px}
 section{text-align:center;color:var(--blue);padding:26px 18px}
 section p{text-align:left}.actions{justify-content:center;margin-top:20px;flex-wrap:wrap}
 button{font:inherit;font-weight:600;cursor:pointer;color:white;border:none;background:var(--blue);padding:11px 22px;border-radius:26px}

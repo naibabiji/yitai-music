@@ -4,7 +4,7 @@ import { invalidateBrowse } from './browseCache'
 import { api } from './api'
 import { HardDrive, RefreshCw } from '@lucide/vue'
 import { configure, type MediaKind, defaults, limits, MiB, usage, type Preferences } from './mediaStore'
-import { knownNetwork } from './mediaClient'
+import { knownNetwork, mediaProblem } from './mediaClient'
 
 const emit=defineEmits<{stop:[],manage:[]}>()
 const props=defineProps<{scope:string,online?:boolean,admin?:boolean}>()
@@ -93,7 +93,7 @@ onUnmounted(()=>{clearInterval(timer);lifetime.abort()})
     </template>
     <p class="hint">实际可用空间受浏览器存储配额和设备剩余空间限制。空间不足时，浏览器可能自动清理缓存。</p>
     <p v-if="stats.prefs.limited" role="status">缓存写入失败，请清理浏览器空间。播放不受影响。</p>
-    <p v-if="!online && !audioReady">歌曲缓存暂不可用。请使用浏览器信任的 HTTPS 地址或本机地址，并允许网站存储。</p>
+    <p v-if="!online && !audioReady">歌曲缓存暂不可用。{{mediaProblem()}}</p>
     <fieldset :disabled="busy">
       <label>自动缓存<input type="checkbox" :checked="prefs.enabled" @change="update({enabled:!prefs.enabled})"></label>
       <label>缓存空间上限<select :value="prefs.limit" @change="update({limit:Number(($event.target as HTMLSelectElement).value)})">

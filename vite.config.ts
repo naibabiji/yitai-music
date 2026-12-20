@@ -33,7 +33,7 @@ export default defineConfig({
         'Mediabunny and @mediabunny/aac-encoder '+version+' (MPL-2.0)',
         'Source: https://registry.npmjs.org/mediabunny/-/mediabunny-'+version+'.tgz',
         'Source: https://registry.npmjs.org/@mediabunny/aac-encoder/-/aac-encoder-'+version+'.tgz',
-        'Corresponding audio sources: https://github.com/naibabiji/yitai-music/releases/tag/v1.1.1',
+        'Corresponding audio sources: https://github.com/naibabiji/yitai-music/releases/tag/v1.1.2',
         read('mediabunny/LICENSE'),read(encoder+'README.md'),
         read(encoder+'licenses/ffmpeg/LICENSE.md'),read(encoder+'licenses/ffmpeg/COPYING.LGPLv2.1')
       ].join('\n\n')

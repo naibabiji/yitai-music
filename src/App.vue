@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import mediaWorkerURL from './mediaWorker.ts?worker&url'
-import { registerMedia, warmNext } from './mediaClient'
+import { monitorMedia, registerMedia, warmNext } from './mediaClient'
 import { clearAccountMedia } from './mediaStore'
 import SongPager from './SongPager.vue'
 import LibraryTools from './LibraryTools.vue'
@@ -55,7 +55,7 @@ function saveSettings(){
 }
 async function enter(user:Account) {
   await bindAccount(user)
-  registerMedia(mediaWorkerURL)
+  await registerMedia(mediaWorkerURL)
   account.value=user
   username.value=user.username
   prefix='yitai:'+user.id+':'
@@ -400,6 +400,12 @@ function begin(i?: number) {
   }
   start(i ?? 0)
 }
+function clickTrack(event:MouseEvent,i:number) {
+  // Keep the first click immediate. Keyboard activation has detail 0.
+  if (event.detail > 1 && index.value === i && current.value?.id === rows.value[i]?.id) return
+  if (showingQueue.value && index.value === i) toggle()
+  else select(i)
+}
 function select(i?: number) {
   if (!rows.value[i ?? 0]) return
   if (!showingQueue.value) {
@@ -495,6 +501,7 @@ function leave(){
   stopWarm()
   void clearAccountMedia(account.value!.scope).then(()=>location.reload())
 }
+const stopMonitor=monitorMedia(()=>logged.value?audio.value?.src:undefined)
 const tabs=typeof BroadcastChannel==='undefined' ? null : new BroadcastChannel('yitai-account')
 if (tabs) tabs.onmessage=event=>{
   if (logged.value && event.data!==account.value?.scope) leave()
@@ -520,6 +527,7 @@ window.addEventListener('pageshow',pageShown)
 window.addEventListener('pagehide',saveProgress)
 window.addEventListener('sessionexpired',leave)
 onUnmounted(()=>{
+  stopMonitor?.()
   tabs?.close()
   window.removeEventListener('pageshow',pageShown)
   window.removeEventListener('pagehide',saveProgress)
@@ -601,7 +609,7 @@ api<Account>('session').then(enter).catch(()=>{checking.value=false})
         <div class="row columns"><span>#</span><span>歌曲</span><span class="album">专辑</span><Clock3 :size="16"/></div>
         <div class="row" v-for="(song,i) in visibleRows" :key="i+'-'+song.id"
           :class="{selected:i+offset===activeRow}">
-          <button class="track" @click="showingQueue && index === i+offset ? toggle() : select(i+offset)">
+          <button class="track" @click="clickTrack($event,i+offset)">
             <AudioLines v-if="playing && i+offset===activeRow" class="sound"/>
             <span v-else class="number">{{ String(i+offset+1).padStart(2,'0') }}</span>
             <span class="info"><strong>{{ song.title }}</strong><small>{{ view==='library' && page.folder ? song.path?.slice(page.folder.prefix.length)+' · ' : '' }}{{ song.artist }}</small></span>
