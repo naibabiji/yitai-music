@@ -2,9 +2,9 @@
 # Standalone online installer. Keep the release URL and digest together.
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-version=v1.1.2
-asset=yitai-music-v1.1.2-linux-amd64-04a87d013ecd56dd.run
-digest=259ffc189149ff46d003056ef521912a54ccbcb26c3e5c3d30a5b01f7e8d12c1
+version=v1.1.3
+asset=yitai-music-v1.1.3-linux-amd64-7bc2cfc66dea7424.run
+digest=723aedf234df631052eebbb00a7454fa6eef389ef1489254f7ceae701683ddc1
 url=https://github.com/naibabiji/yitai-music/releases/download/$version/$asset
 
 fail() { echo "一台音乐 · $*" >&2; exit 1; }

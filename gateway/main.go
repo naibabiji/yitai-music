@@ -242,16 +242,24 @@ func updatePreference(file string, expected session, remember bool) (session, in
 		return session{}, 401
 	}
 	s.Remember = remember
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".preference-*")
-	if err != nil {
+	if !replaceSession(file, s) {
 		return session{}, 500
+	}
+	return s, 200
+}
+
+// Caller holds sessionFiles and has re-read the current session.
+func replaceSession(file string, s session) bool {
+	tmp, err := os.CreateTemp(filepath.Dir(file), ".session-*")
+	if err != nil {
+		return false
 	}
 	defer os.Remove(tmp.Name())
 	err = json.NewEncoder(tmp).Encode(s)
 	if tmp.Close() != nil || err != nil || os.Rename(tmp.Name(), file) != nil {
-		return session{}, 500
+		return false
 	}
-	return s, 200
+	return true
 }
 
 // A public account marker prevents a stale tab using another account's cookie.
@@ -502,6 +510,7 @@ func main() {
 	}
 	a := app{updates: "/updates", access: "/access", music: root, sessions: "/sessions", sources: "/sources", onlineDir: "/online", netcheckDir: "/netcheck"}
 	a.clean("")
+	go a.renewLoop()
 	go func() {
 		for range time.Tick(time.Hour) {
 			a.clean("")

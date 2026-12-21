@@ -29,10 +29,10 @@ func (a app) visible(s session, t librarySong) bool {
 	return e == nil && info.Mode().IsRegular()
 }
 
-func (a app) allowedSongs(ctx context.Context, s session) ([]librarySong, bool) {
+func (a app) allowedSongs(ctx context.Context, s session) ([]librarySong, int) {
 	songs := []librarySong{}
 	if s.rights.Restricted && len(s.rights.Folders) == 0 {
-		return songs, true
+		return songs, 200
 	}
 	seen := make(map[string]bool)
 	for offset := 0; ; offset += 200 {
@@ -42,15 +42,18 @@ func (a app) allowedSongs(ctx context.Context, s session) ([]librarySong, bool) 
 		if s.rights.Restricted && len(s.rights.Folders) == 1 {
 			endpoint += "&path=" + url.QueryEscape(s.rights.Folders[0]+"/")
 		}
-		if native(ctx, "GET", endpoint, s.Token, nil, &page) != 200 {
-			return nil, false
+		if code := native(ctx, "GET", endpoint, s.Token, nil, &page); code != 200 {
+			if code == 401 || code == 403 {
+				return nil, 403
+			}
+			return nil, 502
 		}
 		for _, t := range page {
 			if t.Missing || !songID.MatchString(t.ID) {
 				continue
 			}
 			if seen[t.ID] {
-				return nil, false
+				return nil, 502
 			}
 			seen[t.ID] = true
 			if s.rights.Restricted {
@@ -64,7 +67,7 @@ func (a app) allowedSongs(ctx context.Context, s session) ([]librarySong, bool) 
 			songs = append(songs, t)
 		}
 		if len(page) < 200 {
-			return songs, true
+			return songs, 200
 		}
 	}
 }
@@ -326,8 +329,12 @@ func (a app) limitREST(w http.ResponseWriter, r *http.Request, s session, m stri
 		}
 		return false
 	}
-	songs, ok := a.allowedSongs(r.Context(), s)
-	if !ok {
+	songs, code := a.allowedSongs(r.Context(), s)
+	if code == 403 {
+		libraryExpired(w)
+		return true
+	}
+	if code != 200 {
 		fail(w, 502, "无法读取曲库")
 		return true
 	}

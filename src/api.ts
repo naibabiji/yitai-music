@@ -123,6 +123,7 @@ export function connect(cacheAssets=true) {
       method: 'POST', headers, body, signal: AbortSignal.timeout(15000)
     })
     checkSession(response.status)
+    if (response.status===403) throw new Error((await response.json()).error)
     if (!response.ok) throw new Error()
     const data = (await response.json())['subsonic-response']
     if (data.error?.code===40) window.dispatchEvent(new Event('sessionexpired'))

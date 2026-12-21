@@ -152,3 +152,15 @@ test('全部歌曲按完整索引排序，搜索仍使用搜索结果，失败�
   assert.equal(catalog.page.value.songs.length,200)
   assert.equal(attempts,2)
 })
+
+test('全库授权失效提示重新登录，网络错误保留重试', async () => {
+  const expired = '曲库访问已失效，请退出后重新登录。'
+  for (const reason of [expired, '曲库读取失败，请重试']) {
+    const catalog = useCatalog(() => ({
+      songs: async () => Array(100).fill({}),
+      songIndex: async () => { throw new Error(reason) }
+    }))
+    await catalog.root('song', '')
+    assert.equal(catalog.error.value, reason === expired ? expired : '加载失败，请检查网络后重试。')
+  }
+})

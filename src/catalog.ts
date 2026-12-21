@@ -115,7 +115,7 @@ export function useCatalog(session: () => Session) {
       const result = await fetchPage(session(), selection, action === 'append' ? previous : undefined)
       if (ticket === request) page.value = result
     } catch (e) {
-      if (ticket === request) error.value = selection.category==='folder' && e instanceof Error && /[一-龥]/.test(e.message) ? e.message : '加载失败，请检查网络后重试。'
+      if (ticket === request) error.value = e instanceof Error && (e.message==='曲库访问已失效，请退出后重新登录。' || (selection.category==='folder' && /[一-龥]/.test(e.message))) ? e.message : '加载失败，请检查网络后重试。'
     } finally {
       if (ticket === request) loading.value = false
     }

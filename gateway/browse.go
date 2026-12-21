@@ -24,8 +24,12 @@ func (a app) browseFolders(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	if s.rights.Restricted {
-		songs, ok := a.allowedSongs(r.Context(), s)
-		if !ok {
+		songs, code := a.allowedSongs(r.Context(), s)
+		if code == 403 {
+			libraryExpired(w)
+			return
+		}
+		if code != 200 {
 			fail(w, 502, "无法读取文件夹")
 			return
 		}
@@ -38,7 +42,7 @@ func (a app) browseFolders(w http.ResponseWriter, r *http.Request, s session) {
 	status := native(r.Context(), "GET", endpoint, s.Token, nil, &page)
 	if status != 200 {
 		if status == 401 || status == 403 {
-			fail(w, 403, "文件夹访问已失效，请重新登录")
+			libraryExpired(w)
 			return
 		}
 		fail(w, 502, "无法读取文件夹，请重试")
@@ -60,8 +64,12 @@ func (a app) browseFolders(w http.ResponseWriter, r *http.Request, s session) {
 // One compact collection for local pagination and playback. Do not return
 // native paths, authorization fields or the rest of the upstream metadata.
 func (a app) songIndex(w http.ResponseWriter, r *http.Request, s session) {
-	songs, ok := a.allowedSongs(r.Context(), s)
-	if !ok {
+	songs, code := a.allowedSongs(r.Context(), s)
+	if code == 403 {
+		libraryExpired(w)
+		return
+	}
+	if code != 200 {
 		fail(w, 502, "曲库读取失败，请重试")
 		return
 	}
@@ -80,4 +88,8 @@ func (a app) songIndex(w http.ResponseWriter, r *http.Request, s session) {
 		result = append(result, track{t.ID, t.Title, t.Artist, t.Album, t.Duration, t.CoverArt, t.Track, t.DiscNumber})
 	}
 	reply(w, 200, result)
+}
+
+func libraryExpired(w http.ResponseWriter) {
+	fail(w, 403, "曲库访问已失效，请退出后重新登录。")
 }

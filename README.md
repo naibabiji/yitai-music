@@ -4,8 +4,9 @@
 
 把自己的音乐放在 VPS 上，在电脑和手机浏览器打开同一个网址即可播放。一台音乐使用 Navidrome 管理曲库，提供独立网页播放器、Go 网关和 Docker Compose 安装工具。可以独立运行，也可以接入已有的反向代理或 WP Panel。
 
-**一台音乐 v1.1.2** · [查看发行包](https://github.com/naibabiji/yitai-music/releases)。Linux x86_64 服务器可用 root 在 SSH 终端执行以下命令。请先确认信任[安装脚本](scripts/install.sh)。
+**一台音乐 v1.1.3** · [查看发行包](https://github.com/naibabiji/yitai-music/releases)。Linux x86_64 服务器可用 root 在 SSH 终端执行以下命令。请先确认信任[安装脚本](scripts/install.sh)。
 
+v1.1.3 在播放器登录期间自动续期私人曲库授权。已失效的旧会话需退出后重新登录一次。
 ```bash
 curl -q -fsSL --proto '=https' https://raw.githubusercontent.com/naibabiji/yitai-music/main/scripts/install.sh | bash
 ```
